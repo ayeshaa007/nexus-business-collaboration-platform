@@ -1,6 +1,7 @@
 import React from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
+import { RoleRoute } from './components/auth/RoleRoute';
 
 // Layout
 import { DashboardLayout } from './components/layout/DashboardLayout';
@@ -55,8 +56,22 @@ function App() {
 
           {/* ── Dashboard ── */}
           <Route path="/dashboard" element={<DashboardLayout />}>
-            <Route path="entrepreneur" element={<EntrepreneurDashboard />} />
-            <Route path="investor"     element={<InvestorDashboard />} />
+            <Route
+              path="entrepreneur"
+              element={
+                <RoleRoute allowed={['entrepreneur', 'admin']}>
+                  <EntrepreneurDashboard />
+                </RoleRoute>
+              }
+            />
+            <Route
+              path="investor"
+              element={
+                <RoleRoute allowed={['investor', 'admin']}>
+                  <InvestorDashboard />
+                </RoleRoute>
+              }
+            />
           </Route>
 
           {/* ── Profiles ── */}
@@ -66,8 +81,26 @@ function App() {
           </Route>
 
           {/* ── Original features ── */}
-          <Route path="/investors"     element={<DashboardLayout />}><Route index element={<InvestorsPage />} /></Route>
-          <Route path="/entrepreneurs" element={<DashboardLayout />}><Route index element={<EntrepreneursPage />} /></Route>
+          <Route path="/investors" element={<DashboardLayout />}>
+            <Route
+              index
+              element={
+                <RoleRoute allowed={['entrepreneur', 'admin']}>
+                  <InvestorsPage />
+                </RoleRoute>
+              }
+            />
+          </Route>
+          <Route path="/entrepreneurs" element={<DashboardLayout />}>
+            <Route
+              index
+              element={
+                <RoleRoute allowed={['investor', 'admin']}>
+                  <EntrepreneursPage />
+                </RoleRoute>
+              }
+            />
+          </Route>
           <Route path="/messages"      element={<DashboardLayout />}><Route index element={<MessagesPage />} /></Route>
           <Route path="/notifications" element={<DashboardLayout />}><Route index element={<NotificationsPage />} /></Route>
           <Route path="/documents"     element={<DashboardLayout />}><Route index element={<DocumentsPage />} /></Route>

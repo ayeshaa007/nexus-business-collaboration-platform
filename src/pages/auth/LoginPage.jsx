@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { User, CircleDollarSign, Building2, LogIn, AlertCircle } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { dashboardPathForRole } from '../../utils/roles';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 
@@ -20,8 +21,8 @@ export const LoginPage = () => {
     setError(null);
     setIsLoading(true);
     try {
-      await login(email, password, role);
-      navigate(role === 'entrepreneur' ? '/dashboard/entrepreneur' : '/dashboard/investor');
+      const loggedInUser = await login(email, password, role);
+      navigate(dashboardPathForRole(loggedInUser.role));
     } catch (err) {
       setError(err.message);
       setIsLoading(false);

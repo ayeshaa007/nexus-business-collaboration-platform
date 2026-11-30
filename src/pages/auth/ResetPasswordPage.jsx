@@ -15,6 +15,7 @@ export const ResetPasswordPage = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const token = searchParams.get('token') || '';
+  const email = searchParams.get('email') || '';
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -27,7 +28,7 @@ export const ResetPasswordPage = () => {
 
     setIsLoading(true);
     try {
-      await resetPassword(token, password);
+      await resetPassword(token, password, email);
       navigate('/login');
     } catch (err) {
       setError(err.message);

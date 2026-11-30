@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { User, Mail, Lock, CircleDollarSign, Building2, AlertCircle } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { dashboardPathForRole } from '../../utils/roles';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 
@@ -28,8 +29,8 @@ export const RegisterPage = () => {
 
     setIsLoading(true);
     try {
-      await register(name, email, password, role);
-      navigate(role === 'entrepreneur' ? '/dashboard/entrepreneur' : '/dashboard/investor');
+      const registeredUser = await register(name, email, password, role);
+      navigate(dashboardPathForRole(registeredUser.role));
     } catch (err) {
       setError(err.message);
       setIsLoading(false);
