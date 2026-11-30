@@ -2,24 +2,25 @@
 
 namespace App\Models;
 
-// use Illuminate\Contracts\Auth\MustVerifyEmail;
+use App\Enums\UserRole;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Str;
+use Laravel\Sanctum\HasApiTokens;
 
-#[Fillable(['name', 'email', 'password'])]
+#[Fillable(['name', 'email', 'password', 'role', 'avatar_url', 'bio'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable
 {
     /** @use HasFactory<UserFactory> */
-    use HasFactory, Notifiable;
+    use HasApiTokens, HasFactory, Notifiable;
 
     /**
-     * Get the attributes that should be cast.
-     *
      * @return array<string, string>
      */
     protected function casts(): array
@@ -27,6 +28,60 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'role' => UserRole::class,
         ];
+    }
+
+    protected static function booted(): void
+    {
+        static::creating(function (User $user): void {
+            $user->public_id ??= (string) Str::ulid();
+        });
+    }
+
+    public function entrepreneurProfile(): HasOne
+    {
+        return $this->hasOne(EntrepreneurProfile::class);
+    }
+
+    public function investorProfile(): HasOne
+    {
+        return $this->hasOne(InvestorProfile::class);
+    }
+
+    public function isAdmin(): bool
+    {
+        return $this->role === UserRole::Admin;
+    }
+
+    public function hasRole(UserRole ...$roles): bool
+    {
+        return in_array($this->role, $roles, true);
+    }
+
+    /**
+     * Load the profile relationship that belongs to this user's role.
+     */
+    public function loadProfile(): static
+    {
+        if ($this->role === UserRole::Entrepreneur) {
+            $this->loadMissing('entrepreneurProfile');
+        } elseif ($this->role === UserRole::Investor) {
+            $this->loadMissing('investorProfile');
+        }
+
+        return $this;
+    }
+
+    /**
+     * Create an empty profile record for this user's role.
+     */
+    public function createRoleProfile(): void
+    {
+        if ($this->role === UserRole::Entrepreneur) {
+            $this->entrepreneurProfile()->firstOrCreate([]);
+        } elseif ($this->role === UserRole::Investor) {
+            $this->investorProfile()->firstOrCreate([]);
+        }
     }
 }
