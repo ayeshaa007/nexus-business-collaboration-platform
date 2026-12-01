@@ -1,20 +1,79 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { MessageCircle, Building2, MapPin, UserCircle, BarChart3, Briefcase } from 'lucide-react';
+import { MessageCircle, Building2, MapPin, UserCircle, BarChart3, Briefcase, AlertCircle } from 'lucide-react';
 import { Avatar } from '../../components/ui/Avatar';
 import { Button } from '../../components/ui/Button';
 import { Card, CardBody, CardHeader } from '../../components/ui/Card';
 import { Badge } from '../../components/ui/Badge';
 import { useAuth } from '../../context/AuthContext';
-import { findUserById } from '../../data/users';
+import { usersApi } from '../../api/users';
+import { normalizeUser } from '../../utils/apiModels';
 
 export const InvestorProfile = () => {
   const { id } = useParams();
   const { user: currentUser } = useAuth();
+  const [investor, setInvestor] = useState(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [notFound, setNotFound] = useState(false);
 
-  const investor = findUserById(id || '');
+  useEffect(() => {
+    let isActive = true;
 
-  if (!investor || investor.role !== 'investor') {
+    const loadProfile = async () => {
+      setIsLoading(true);
+      setError('');
+      setNotFound(false);
+
+      try {
+        const userData = await usersApi.show(id);
+        if (!isActive) return;
+
+        const normalized = normalizeUser(userData);
+
+        if (!normalized || normalized.role !== 'investor') {
+          setNotFound(true);
+          return;
+        }
+
+        setInvestor(normalized);
+      } catch (requestError) {
+        if (!isActive) return;
+
+        if (requestError.status === 404 || requestError.status === 403) {
+          setNotFound(true);
+        } else {
+          setError(requestError.message || 'Unable to load this profile.');
+        }
+      } finally {
+        if (isActive) setIsLoading(false);
+      }
+    };
+
+    if (id) {
+      loadProfile();
+    }
+
+    return () => {
+      isActive = false;
+    };
+  }, [id]);
+
+  if (isLoading) {
+    return <div className="text-center py-12 text-gray-500">Loading profile…</div>;
+  }
+
+  if (error) {
+    return (
+      <div className="text-center py-12">
+        <AlertCircle size={28} className="mx-auto text-red-500 mb-3" />
+        <h2 className="text-2xl font-bold text-gray-900">Unable to load profile</h2>
+        <p className="text-gray-600 mt-2">{error}</p>
+      </div>
+    );
+  }
+
+  if (notFound || !investor || investor.role !== 'investor') {
     return (
       <div className="text-center py-12">
         <h2 className="text-2xl font-bold text-gray-900">Investor not found</h2>
@@ -47,13 +106,15 @@ export const InvestorProfile = () => {
               <h1 className="text-2xl font-bold text-gray-900">{investor.name}</h1>
               <p className="text-gray-600 flex items-center justify-center sm:justify-start mt-1">
                 <Building2 size={16} className="mr-1" />
-                Investor • {investor.totalInvestments} investments
+                Investor • {investor.totalInvestments || 0} investments
               </p>
               <div className="flex flex-wrap gap-2 justify-center sm:justify-start mt-3">
-                <Badge variant="primary">
-                  <MapPin size={14} className="mr-1" />
-                  San Francisco, CA
-                </Badge>
+                {investor.location && (
+                  <Badge variant="primary">
+                    <MapPin size={14} className="mr-1" />
+                    {investor.location}
+                  </Badge>
+                )}
                 {investor.investmentStage.map((stage, index) => (
                   <Badge key={index} variant="secondary" size="sm">{stage}</Badge>
                 ))}
@@ -68,9 +129,11 @@ export const InvestorProfile = () => {
               </Link>
             )}
             {isCurrentUser && (
-              <Button variant="outline" leftIcon={<UserCircle size={18} />}>
-                Edit Profile
-              </Button>
+              <Link to="/settings">
+                <Button variant="outline" leftIcon={<UserCircle size={18} />}>
+                  Edit Profile
+                </Button>
+              </Link>
             )}
           </div>
         </CardBody>
@@ -84,7 +147,7 @@ export const InvestorProfile = () => {
               <h2 className="text-lg font-medium text-gray-900">About</h2>
             </CardHeader>
             <CardBody>
-              <p className="text-gray-700">{investor.bio}</p>
+              <p className="text-gray-700">{investor.bio || 'No biography has been added yet.'}</p>
             </CardBody>
           </Card>
 
@@ -97,17 +160,25 @@ export const InvestorProfile = () => {
                 <div>
                   <h3 className="text-md font-medium text-gray-900">Industries</h3>
                   <div className="flex flex-wrap gap-2 mt-2">
-                    {investor.investmentInterests.map((interest, index) => (
-                      <Badge key={index} variant="primary" size="md">{interest}</Badge>
-                    ))}
+                    {investor.investmentInterests.length > 0 ? (
+                      investor.investmentInterests.map((interest, index) => (
+                        <Badge key={index} variant="primary" size="md">{interest}</Badge>
+                      ))
+                    ) : (
+                      <p className="text-sm text-gray-500">No investment interests listed yet.</p>
+                    )}
                   </div>
                 </div>
                 <div>
                   <h3 className="text-md font-medium text-gray-900">Investment Stages</h3>
                   <div className="flex flex-wrap gap-2 mt-2">
-                    {investor.investmentStage.map((stage, index) => (
-                      <Badge key={index} variant="secondary" size="md">{stage}</Badge>
-                    ))}
+                    {investor.investmentStage.length > 0 ? (
+                      investor.investmentStage.map((stage, index) => (
+                        <Badge key={index} variant="secondary" size="md">{stage}</Badge>
+                      ))
+                    ) : (
+                      <p className="text-sm text-gray-500">No investment stages listed yet.</p>
+                    )}
                   </div>
                 </div>
                 <div>
@@ -144,10 +215,13 @@ export const InvestorProfile = () => {
                     </div>
                     <div>
                       <h3 className="text-sm font-medium text-gray-900">{company}</h3>
-                      <p className="text-xs text-gray-500">Invested in 2022</p>
+                      <p className="text-xs text-gray-500">Portfolio company</p>
                     </div>
                   </div>
                 ))}
+                {investor.portfolioCompanies.length === 0 && (
+                  <p className="text-sm text-gray-500">No portfolio companies listed yet.</p>
+                )}
               </div>
             </CardBody>
           </Card>
@@ -164,13 +238,13 @@ export const InvestorProfile = () => {
                 <div>
                   <span className="text-sm text-gray-500">Investment Range</span>
                   <p className="text-lg font-semibold text-gray-900">
-                    {investor.minimumInvestment} - {investor.maximumInvestment}
+                    {investor.minimumInvestment || '—'} - {investor.maximumInvestment || '—'}
                   </p>
                 </div>
                 <div>
                   <span className="text-sm text-gray-500">Total Investments</span>
                   <p className="text-md font-medium text-gray-900">
-                    {investor.totalInvestments} companies
+                    {investor.totalInvestments || 0} companies
                   </p>
                 </div>
                 <div>

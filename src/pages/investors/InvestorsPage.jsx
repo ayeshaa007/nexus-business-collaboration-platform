@@ -1,49 +1,92 @@
-import React, { useState } from 'react';
-import { Search, Filter, MapPin } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { AlertCircle, ChevronLeft, ChevronRight, Filter, MapPin, RefreshCw, Search } from 'lucide-react';
 import { Input } from '../../components/ui/Input';
 import { Card, CardHeader, CardBody } from '../../components/ui/Card';
 import { Badge } from '../../components/ui/Badge';
+import { Button } from '../../components/ui/Button';
 import { InvestorCard } from '../../components/investor/InvestorCard';
-import { investors } from '../../data/users';
+import { usersApi } from '../../api/users';
+import { normalizeUser } from '../../utils/apiModels';
+
+const emptyMeta = { currentPage: 1, lastPage: 1, total: 0, perPage: 12 };
 
 export const InvestorsPage = () => {
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [selectedStages, setSelectedStages] = useState([]);
   const [selectedInterests, setSelectedInterests] = useState([]);
+  const [selectedLocation, setSelectedLocation] = useState('');
+  const [investors, setInvestors] = useState([]);
+  const [filterOptions, setFilterOptions] = useState({ stages: [], interests: [], locations: [] });
+  const [meta, setMeta] = useState(emptyMeta);
+  const [page, setPage] = useState(1);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState('');
 
-  const allStages = Array.from(new Set(investors.flatMap((i) => i.investmentStage)));
-  const allInterests = Array.from(new Set(investors.flatMap((i) => i.investmentInterests)));
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(searchQuery.trim()), 350);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
-  const filteredInvestors = investors.filter((investor) => {
-    const matchesSearch =
-      searchQuery === '' ||
-      investor.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      investor.bio.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      investor.investmentInterests.some((interest) =>
-        interest.toLowerCase().includes(searchQuery.toLowerCase())
-      );
+  useEffect(() => {
+    let isActive = true;
 
-    const matchesStages =
-      selectedStages.length === 0 ||
-      investor.investmentStage.some((stage) => selectedStages.includes(stage));
+    const loadInvestors = async () => {
+      setIsLoading(true);
+      setError('');
 
-    const matchesInterests =
-      selectedInterests.length === 0 ||
-      investor.investmentInterests.some((interest) => selectedInterests.includes(interest));
+      try {
+        const result = await usersApi.discover({
+          role: 'investor',
+          search: debouncedSearch,
+          stage: selectedStages,
+          interest: selectedInterests,
+          location: selectedLocation,
+          page,
+          per_page: 12,
+        });
 
-    return matchesSearch && matchesStages && matchesInterests;
-  });
+        if (!isActive) return;
+
+        setInvestors((result.data || []).map(normalizeUser));
+        setMeta(result.meta?.pagination ?? emptyMeta);
+        if (result.meta?.filters) {
+          setFilterOptions((previous) => ({ ...previous, ...result.meta.filters }));
+        }
+      } catch (requestError) {
+        if (!isActive) return;
+        setInvestors([]);
+        setError(requestError.message || 'Unable to load investors.');
+      } finally {
+        if (isActive) setIsLoading(false);
+      }
+    };
+
+    loadInvestors();
+
+    return () => {
+      isActive = false;
+    };
+  }, [debouncedSearch, selectedStages, selectedInterests, selectedLocation, page, reloadKey]);
 
   const toggleStage = (stage) => {
-    setSelectedStages((prev) =>
-      prev.includes(stage) ? prev.filter((s) => s !== stage) : [...prev, stage]
+    setPage(1);
+    setSelectedStages((previous) =>
+      previous.includes(stage) ? previous.filter((item) => item !== stage) : [...previous, stage]
     );
   };
 
   const toggleInterest = (interest) => {
-    setSelectedInterests((prev) =>
-      prev.includes(interest) ? prev.filter((i) => i !== interest) : [...prev, interest]
+    setPage(1);
+    setSelectedInterests((previous) =>
+      previous.includes(interest) ? previous.filter((item) => item !== interest) : [...previous, interest]
     );
+  };
+
+  const toggleLocation = (location) => {
+    setPage(1);
+    setSelectedLocation((previous) => (previous === location ? '' : location));
   };
 
   return (
@@ -64,7 +107,7 @@ export const InvestorsPage = () => {
               <div>
                 <h3 className="text-sm font-medium text-gray-900 mb-2">Investment Stage</h3>
                 <div className="space-y-2">
-                  {allStages.map((stage) => (
+                  {filterOptions.stages.map((stage) => (
                     <button
                       key={stage}
                       onClick={() => toggleStage(stage)}
@@ -83,7 +126,7 @@ export const InvestorsPage = () => {
               <div>
                 <h3 className="text-sm font-medium text-gray-900 mb-2">Investment Interests</h3>
                 <div className="flex flex-wrap gap-2">
-                  {allInterests.map((interest) => (
+                  {filterOptions.interests.map((interest) => (
                     <Badge
                       key={interest}
                       variant={selectedInterests.includes(interest) ? 'primary' : 'gray'}
@@ -99,13 +142,18 @@ export const InvestorsPage = () => {
               <div>
                 <h3 className="text-sm font-medium text-gray-900 mb-2">Location</h3>
                 <div className="space-y-2">
-                  {['San Francisco, CA', 'New York, NY', 'Boston, MA'].map((loc) => (
+                  {filterOptions.locations.map((location) => (
                     <button
-                      key={loc}
-                      className="flex items-center w-full text-left px-3 py-2 rounded-md text-sm text-gray-700 hover:bg-gray-50"
+                      key={location}
+                      onClick={() => toggleLocation(location)}
+                      className={`flex items-center w-full text-left px-3 py-2 rounded-md text-sm transition-colors ${
+                        selectedLocation === location
+                          ? 'bg-primary-50 text-primary-700'
+                          : 'text-gray-700 hover:bg-gray-50'
+                      }`}
                     >
                       <MapPin size={16} className="mr-2" />
-                      {loc}
+                      {location}
                     </button>
                   ))}
                 </div>
@@ -120,19 +168,37 @@ export const InvestorsPage = () => {
             <Input
               placeholder="Search investors by name, interests, or keywords..."
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(event) => {
+                setPage(1);
+                setSearchQuery(event.target.value);
+              }}
               startAdornment={<Search size={18} />}
               fullWidth
             />
             <div className="flex items-center gap-2 flex-shrink-0">
               <Filter size={18} className="text-gray-500" />
-              <span className="text-sm text-gray-600">{filteredInvestors.length} results</span>
+              <span className="text-sm text-gray-600">{meta.total} results</span>
             </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {filteredInvestors.length > 0 ? (
-              filteredInvestors.map((investor) => (
+            {isLoading ? (
+              <div className="col-span-2 text-center py-12 text-gray-500">Loading investors…</div>
+            ) : error ? (
+              <div className="col-span-2 text-center py-12">
+                <AlertCircle size={28} className="mx-auto text-red-500 mb-3" />
+                <p className="text-gray-700">{error}</p>
+                <Button
+                  variant="outline"
+                  className="mt-4"
+                  leftIcon={<RefreshCw size={16} />}
+                  onClick={() => setReloadKey((value) => value + 1)}
+                >
+                  Try again
+                </Button>
+              </div>
+            ) : investors.length > 0 ? (
+              investors.map((investor) => (
                 <InvestorCard key={investor.id} investor={investor} />
               ))
             ) : (
@@ -141,6 +207,32 @@ export const InvestorsPage = () => {
               </div>
             )}
           </div>
+
+          {!isLoading && !error && meta.lastPage > 1 && (
+            <div className="flex items-center justify-between border-t border-gray-200 pt-4">
+              <Button
+                variant="outline"
+                size="sm"
+                leftIcon={<ChevronLeft size={16} />}
+                disabled={meta.currentPage <= 1}
+                onClick={() => setPage((value) => Math.max(1, value - 1))}
+              >
+                Previous
+              </Button>
+              <span className="text-sm text-gray-600">
+                Page {meta.currentPage} of {meta.lastPage}
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                rightIcon={<ChevronRight size={16} />}
+                disabled={meta.currentPage >= meta.lastPage}
+                onClick={() => setPage((value) => Math.min(meta.lastPage, value + 1))}
+              >
+                Next
+              </Button>
+            </div>
+          )}
         </div>
       </div>
     </div>

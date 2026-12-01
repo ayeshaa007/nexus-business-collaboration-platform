@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import { authApi } from '../api/auth';
+import { normalizeUser } from '../utils/apiModels';
 
 const AuthContext = createContext(undefined);
 
@@ -15,7 +16,7 @@ export const AuthProvider = ({ children }) => {
     const restoreSession = async () => {
       try {
         const currentUser = await authApi.me();
-        if (isActive) setUser(currentUser);
+        if (isActive) setUser(normalizeUser(currentUser));
       } catch (error) {
         // 401 simply means there is no active session.
         if (isActive && error.status !== 401 && error.status !== 0) {
@@ -36,7 +37,7 @@ export const AuthProvider = ({ children }) => {
   const login = useCallback(async (email, password, role) => {
     try {
       const loggedInUser = await authApi.login({ email, password, role });
-      setUser(loggedInUser);
+      setUser(normalizeUser(loggedInUser));
       toast.success('Successfully logged in!');
       return loggedInUser;
     } catch (error) {
@@ -54,7 +55,7 @@ export const AuthProvider = ({ children }) => {
         password_confirmation: password,
         role,
       });
-      setUser(registeredUser);
+      setUser(normalizeUser(registeredUser));
       toast.success('Account created successfully!');
       return registeredUser;
     } catch (error) {
@@ -104,7 +105,7 @@ export const AuthProvider = ({ children }) => {
   const updateProfile = useCallback(async (userId, updates) => {
     try {
       const updatedUser = await authApi.updateProfile(updates);
-      setUser(updatedUser);
+      setUser(normalizeUser(updatedUser));
       toast.success('Profile updated successfully');
       return updatedUser;
     } catch (error) {

@@ -1,36 +1,85 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Users, Bell, Calendar, TrendingUp, AlertCircle, PlusCircle } from 'lucide-react';
+import toast from 'react-hot-toast';
 import { Button } from '../../components/ui/Button';
 import { Card, CardBody, CardHeader } from '../../components/ui/Card';
 import { Badge } from '../../components/ui/Badge';
 import { CollaborationRequestCard } from '../../components/collaboration/CollaborationRequestCard';
 import { InvestorCard } from '../../components/investor/InvestorCard';
 import { useAuth } from '../../context/AuthContext';
-import { getRequestsForEntrepreneur } from '../../data/collaborationRequests';
-import { investors } from '../../data/users';
+import { collaborationApi } from '../../api/collaboration';
+import { usersApi } from '../../api/users';
+import { normalizeCollaborationRequest, normalizeUser } from '../../utils/apiModels';
 
 export const EntrepreneurDashboard = () => {
   const { user } = useAuth();
   const [collaborationRequests, setCollaborationRequests] = useState([]);
-  const [recommendedInvestors] = useState(investors.slice(0, 3));
+  const [recommendedInvestors, setRecommendedInvestors] = useState([]);
+  const [isLoadingRequests, setIsLoadingRequests] = useState(true);
+  const [isLoadingInvestors, setIsLoadingInvestors] = useState(true);
+  const [requestsError, setRequestsError] = useState('');
 
-  useEffect(() => {
-    if (user) {
-      const requests = getRequestsForEntrepreneur(user.id);
-      setCollaborationRequests(requests);
+  const loadRequests = useCallback(async () => {
+    if (!user) return;
+
+    setIsLoadingRequests(true);
+    setRequestsError('');
+
+    try {
+      const result = await collaborationApi.list({ type: 'incoming', per_page: 20 });
+      setCollaborationRequests(
+        (result.data || []).map((request) => normalizeCollaborationRequest(request, user.id))
+      );
+    } catch (error) {
+      setRequestsError(error.message || 'Unable to load collaboration requests.');
+    } finally {
+      setIsLoadingRequests(false);
     }
   }, [user]);
 
-  const handleRequestStatusUpdate = (requestId, status) => {
-    setCollaborationRequests((prev) =>
-      prev.map((req) => (req.id === requestId ? { ...req, status } : req))
-    );
+  useEffect(() => {
+    if (user) {
+      loadRequests();
+    }
+  }, [user, loadRequests]);
+
+  useEffect(() => {
+    let isActive = true;
+
+    const loadInvestors = async () => {
+      setIsLoadingInvestors(true);
+
+      try {
+        const result = await usersApi.discover({ role: 'investor', per_page: 3 });
+        if (isActive) {
+          setRecommendedInvestors((result.data || []).map(normalizeUser));
+        }
+      } catch {
+        if (isActive) setRecommendedInvestors([]);
+      } finally {
+        if (isActive) setIsLoadingInvestors(false);
+      }
+    };
+
+    if (user) {
+      loadInvestors();
+    }
+
+    return () => {
+      isActive = false;
+    };
+  }, [user]);
+
+  const handleRequestStatusUpdate = async (requestId, status) => {
+    await collaborationApi.updateStatus(requestId, status);
+    toast.success(`Collaboration request ${status}.`);
+    await loadRequests();
   };
 
   if (!user) return null;
 
-  const pendingRequests = collaborationRequests.filter((req) => req.status === 'pending');
+  const pendingRequests = collaborationRequests.filter((request) => request.status === 'pending');
 
   return (
     <div className="space-y-6 animate-fade-in">
@@ -69,7 +118,7 @@ export const EntrepreneurDashboard = () => {
               <div>
                 <p className="text-sm font-medium text-secondary-700">Total Connections</p>
                 <h3 className="text-xl font-semibold text-secondary-900">
-                  {collaborationRequests.filter((req) => req.status === 'accepted').length}
+                  {collaborationRequests.filter((request) => request.status === 'accepted').length}
                 </h3>
               </div>
             </div>
@@ -114,7 +163,17 @@ export const EntrepreneurDashboard = () => {
               <Badge variant="primary">{pendingRequests.length} pending</Badge>
             </CardHeader>
             <CardBody>
-              {collaborationRequests.length > 0 ? (
+              {isLoadingRequests ? (
+                <div className="text-center py-8 text-gray-500">Loading requests…</div>
+              ) : requestsError ? (
+                <div className="text-center py-8">
+                  <AlertCircle size={24} className="mx-auto text-red-500 mb-2" />
+                  <p className="text-gray-600">{requestsError}</p>
+                  <Button variant="outline" className="mt-3" onClick={loadRequests}>
+                    Try again
+                  </Button>
+                </div>
+              ) : collaborationRequests.length > 0 ? (
                 <div className="space-y-4">
                   {collaborationRequests.map((request) => (
                     <CollaborationRequestCard
@@ -152,9 +211,15 @@ export const EntrepreneurDashboard = () => {
               </Link>
             </CardHeader>
             <CardBody className="space-y-4">
-              {recommendedInvestors.map((investor) => (
-                <InvestorCard key={investor.id} investor={investor} showActions={false} />
-              ))}
+              {isLoadingInvestors ? (
+                <p className="text-sm text-gray-500">Loading investors…</p>
+              ) : recommendedInvestors.length > 0 ? (
+                recommendedInvestors.map((investor) => (
+                  <InvestorCard key={investor.id} investor={investor} showActions={false} />
+                ))
+              ) : (
+                <p className="text-sm text-gray-500">No investor recommendations yet.</p>
+              )}
             </CardBody>
           </Card>
         </div>

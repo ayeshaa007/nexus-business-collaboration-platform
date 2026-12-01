@@ -1,28 +1,100 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import {
   MessageCircle, Users, Calendar, Building2, MapPin,
-  UserCircle, FileText, DollarSign, Send,
+  UserCircle, FileText, DollarSign, Send, AlertCircle,
 } from 'lucide-react';
+import toast from 'react-hot-toast';
 import { Avatar } from '../../components/ui/Avatar';
 import { Button } from '../../components/ui/Button';
 import { Card, CardBody, CardHeader } from '../../components/ui/Card';
 import { Badge } from '../../components/ui/Badge';
 import { useAuth } from '../../context/AuthContext';
-import { findUserById } from '../../data/users';
-import {
-  createCollaborationRequest,
-  getRequestsFromInvestor,
-} from '../../data/collaborationRequests';
+import { usersApi } from '../../api/users';
+import { collaborationApi } from '../../api/collaboration';
+import { normalizeUser } from '../../utils/apiModels';
 
 export const EntrepreneurProfile = () => {
   const { id } = useParams();
   const { user: currentUser } = useAuth();
+  const [entrepreneur, setEntrepreneur] = useState(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [notFound, setNotFound] = useState(false);
   const [requested, setRequested] = useState(false);
+  const [isSending, setIsSending] = useState(false);
+  const [existingRequestStatus, setExistingRequestStatus] = useState(null);
 
-  const entrepreneur = findUserById(id || '');
+  useEffect(() => {
+    let isActive = true;
 
-  if (!entrepreneur || entrepreneur.role !== 'entrepreneur') {
+    const loadProfile = async () => {
+      setIsLoading(true);
+      setError('');
+      setNotFound(false);
+
+      try {
+        const [userData, outgoing] = await Promise.all([
+          usersApi.show(id),
+          collaborationApi.list({ type: 'outgoing', per_page: 50 }).catch(() => ({ data: [] })),
+        ]);
+
+        if (!isActive) return;
+
+        const normalized = normalizeUser(userData);
+
+        if (!normalized || normalized.role !== 'entrepreneur') {
+          setNotFound(true);
+          return;
+        }
+
+        setEntrepreneur(normalized);
+
+        const existing = (outgoing.data || [])
+          .map((request) => request)
+          .find((request) => {
+            const counterpart = request.sender?.id === currentUser?.id ? request.recipient : request.sender;
+            return counterpart?.id === normalized.id;
+          });
+
+        setExistingRequestStatus(existing?.status ?? null);
+      } catch (requestError) {
+        if (!isActive) return;
+
+        if (requestError.status === 404 || requestError.status === 403) {
+          setNotFound(true);
+        } else {
+          setError(requestError.message || 'Unable to load this profile.');
+        }
+      } finally {
+        if (isActive) setIsLoading(false);
+      }
+    };
+
+    if (id) {
+      loadProfile();
+    }
+
+    return () => {
+      isActive = false;
+    };
+  }, [id, currentUser?.id]);
+
+  if (isLoading) {
+    return <div className="text-center py-12 text-gray-500">Loading profile…</div>;
+  }
+
+  if (error) {
+    return (
+      <div className="text-center py-12">
+        <AlertCircle size={28} className="mx-auto text-red-500 mb-3" />
+        <h2 className="text-2xl font-bold text-gray-900">Unable to load profile</h2>
+        <p className="text-gray-600 mt-2">{error}</p>
+      </div>
+    );
+  }
+
+  if (notFound || !entrepreneur || entrepreneur.role !== 'entrepreneur') {
     return (
       <div className="text-center py-12">
         <h2 className="text-2xl font-bold text-gray-900">Entrepreneur not found</h2>
@@ -38,21 +110,28 @@ export const EntrepreneurProfile = () => {
 
   const isCurrentUser = currentUser?.id === entrepreneur.id;
   const isInvestor = currentUser?.role === 'investor';
-
   const hasRequestedCollaboration =
-    requested ||
-    (isInvestor && id
-      ? getRequestsFromInvestor(currentUser.id).some((req) => req.entrepreneurId === id)
-      : false);
+    requested || existingRequestStatus === 'pending' || existingRequestStatus === 'accepted';
 
-  const handleSendRequest = () => {
-    if (isInvestor && currentUser && id) {
-      createCollaborationRequest(
-        currentUser.id,
-        id,
-        `I'm interested in learning more about ${entrepreneur.startupName} and would like to explore potential investment opportunities.`
-      );
+  const handleSendRequest = async () => {
+    if (!isInvestor || !currentUser || !id || isSending || hasRequestedCollaboration) return;
+
+    setIsSending(true);
+
+    try {
+      await collaborationApi.create({
+        recipientId: id,
+        message: `I'm interested in learning more about ${entrepreneur.startupName || 'your startup'} and would like to explore potential investment opportunities.`,
+      });
       setRequested(true);
+      toast.success('Collaboration request sent.');
+    } catch (requestError) {
+      if (requestError.status === 422) {
+        setRequested(true);
+      }
+      toast.error(requestError.message || 'Unable to send the collaboration request.');
+    } finally {
+      setIsSending(false);
     }
   };
 
@@ -73,22 +152,28 @@ export const EntrepreneurProfile = () => {
               <h1 className="text-2xl font-bold text-gray-900">{entrepreneur.name}</h1>
               <p className="text-gray-600 flex items-center justify-center sm:justify-start mt-1">
                 <Building2 size={16} className="mr-1" />
-                Founder at {entrepreneur.startupName}
+                Founder at {entrepreneur.startupName || 'their startup'}
               </p>
               <div className="flex flex-wrap gap-2 justify-center sm:justify-start mt-3">
-                <Badge variant="primary">{entrepreneur.industry}</Badge>
-                <Badge variant="gray">
-                  <MapPin size={14} className="mr-1" />
-                  {entrepreneur.location}
-                </Badge>
-                <Badge variant="accent">
-                  <Calendar size={14} className="mr-1" />
-                  Founded {entrepreneur.foundedYear}
-                </Badge>
-                <Badge variant="secondary">
-                  <Users size={14} className="mr-1" />
-                  {entrepreneur.teamSize} team members
-                </Badge>
+                {entrepreneur.industry && <Badge variant="primary">{entrepreneur.industry}</Badge>}
+                {entrepreneur.location && (
+                  <Badge variant="gray">
+                    <MapPin size={14} className="mr-1" />
+                    {entrepreneur.location}
+                  </Badge>
+                )}
+                {entrepreneur.foundedYear && (
+                  <Badge variant="accent">
+                    <Calendar size={14} className="mr-1" />
+                    Founded {entrepreneur.foundedYear}
+                  </Badge>
+                )}
+                {entrepreneur.teamSize && (
+                  <Badge variant="secondary">
+                    <Users size={14} className="mr-1" />
+                    {entrepreneur.teamSize} team members
+                  </Badge>
+                )}
               </div>
             </div>
           </div>
@@ -104,18 +189,20 @@ export const EntrepreneurProfile = () => {
                 {isInvestor && (
                   <Button
                     leftIcon={<Send size={18} />}
-                    disabled={hasRequestedCollaboration}
+                    disabled={hasRequestedCollaboration || isSending}
                     onClick={handleSendRequest}
                   >
-                    {hasRequestedCollaboration ? 'Request Sent' : 'Request Collaboration'}
+                    {hasRequestedCollaboration ? 'Request Sent' : isSending ? 'Sending…' : 'Request Collaboration'}
                   </Button>
                 )}
               </>
             )}
             {isCurrentUser && (
-              <Button variant="outline" leftIcon={<UserCircle size={18} />}>
-                Edit Profile
-              </Button>
+              <Link to="/settings">
+                <Button variant="outline" leftIcon={<UserCircle size={18} />}>
+                  Edit Profile
+                </Button>
+              </Link>
             )}
           </div>
         </CardBody>
@@ -129,7 +216,7 @@ export const EntrepreneurProfile = () => {
               <h2 className="text-lg font-medium text-gray-900">About</h2>
             </CardHeader>
             <CardBody>
-              <p className="text-gray-700">{entrepreneur.bio}</p>
+              <p className="text-gray-700">{entrepreneur.bio || 'No biography has been added yet.'}</p>
             </CardBody>
           </Card>
 
@@ -142,17 +229,17 @@ export const EntrepreneurProfile = () => {
                 <div>
                   <h3 className="text-md font-medium text-gray-900">Problem Statement</h3>
                   <p className="text-gray-700 mt-1">
-                    {entrepreneur.pitchSummary?.split('.')[0]}.
+                    {entrepreneur.pitchSummary?.split('.')[0] || 'Startup summary coming soon'}.
                   </p>
                 </div>
                 <div>
                   <h3 className="text-md font-medium text-gray-900">Solution</h3>
-                  <p className="text-gray-700 mt-1">{entrepreneur.pitchSummary}</p>
+                  <p className="text-gray-700 mt-1">{entrepreneur.pitchSummary || 'No pitch summary yet.'}</p>
                 </div>
                 <div>
                   <h3 className="text-md font-medium text-gray-900">Market Opportunity</h3>
                   <p className="text-gray-700 mt-1">
-                    The {entrepreneur.industry} market is experiencing significant growth, with a
+                    The {entrepreneur.industry || 'target'} market is experiencing significant growth, with a
                     projected CAGR of 14.5% through 2027. Our solution addresses key pain points in
                     this expanding market.
                   </p>
@@ -172,7 +259,7 @@ export const EntrepreneurProfile = () => {
           <Card>
             <CardHeader className="flex justify-between items-center">
               <h2 className="text-lg font-medium text-gray-900">Team</h2>
-              <span className="text-sm text-gray-500">{entrepreneur.teamSize} members</span>
+              <span className="text-sm text-gray-500">{entrepreneur.teamSize || 0} members</span>
             </CardHeader>
             <CardBody>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -232,7 +319,7 @@ export const EntrepreneurProfile = () => {
                   <div className="flex items-center mt-1">
                     <DollarSign size={18} className="text-accent-600 mr-1" />
                     <p className="text-lg font-semibold text-gray-900">
-                      {entrepreneur.fundingNeeded}
+                      {entrepreneur.fundingNeeded || 'Not specified'}
                     </p>
                   </div>
                 </div>
@@ -298,10 +385,10 @@ export const EntrepreneurProfile = () => {
                   </p>
                   <Button
                     className="mt-3 w-full"
-                    disabled={hasRequestedCollaboration}
+                    disabled={hasRequestedCollaboration || isSending}
                     onClick={handleSendRequest}
                   >
-                    {hasRequestedCollaboration ? 'Request Sent' : 'Request Collaboration'}
+                    {hasRequestedCollaboration ? 'Request Sent' : isSending ? 'Sending…' : 'Request Collaboration'}
                   </Button>
                 </div>
               )}

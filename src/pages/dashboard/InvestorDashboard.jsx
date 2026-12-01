@@ -1,45 +1,101 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Users, PieChart, Filter, Search, PlusCircle } from 'lucide-react';
+import { Users, PieChart, Filter, Search, PlusCircle, AlertCircle } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { Card, CardBody, CardHeader } from '../../components/ui/Card';
 import { Input } from '../../components/ui/Input';
 import { Badge } from '../../components/ui/Badge';
 import { EntrepreneurCard } from '../../components/entrepreneur/EntrepreneurCard';
 import { useAuth } from '../../context/AuthContext';
-import { entrepreneurs } from '../../data/users';
-import { getRequestsFromInvestor } from '../../data/collaborationRequests';
+import { collaborationApi } from '../../api/collaboration';
+import { usersApi } from '../../api/users';
+import { normalizeUser } from '../../utils/apiModels';
 
 export const InvestorDashboard = () => {
   const { user } = useAuth();
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [selectedIndustries, setSelectedIndustries] = useState([]);
+  const [entrepreneurs, setEntrepreneurs] = useState([]);
+  const [industries, setIndustries] = useState([]);
+  const [totalStartups, setTotalStartups] = useState(0);
+  const [sentRequests, setSentRequests] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState('');
 
-  if (!user) return null;
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(searchQuery.trim()), 350);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
-  const sentRequests = getRequestsFromInvestor(user.id);
+  useEffect(() => {
+    let isActive = true;
 
-  const filteredEntrepreneurs = entrepreneurs.filter((entrepreneur) => {
-    const matchesSearch =
-      searchQuery === '' ||
-      entrepreneur.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      entrepreneur.startupName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      entrepreneur.industry.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      entrepreneur.pitchSummary.toLowerCase().includes(searchQuery.toLowerCase());
+    const loadEntrepreneurs = async () => {
+      setIsLoading(true);
+      setError('');
 
-    const matchesIndustry =
-      selectedIndustries.length === 0 || selectedIndustries.includes(entrepreneur.industry);
+      try {
+        const result = await usersApi.discover({
+          role: 'entrepreneur',
+          search: debouncedSearch,
+          industry: selectedIndustries,
+          per_page: 6,
+        });
 
-    return matchesSearch && matchesIndustry;
-  });
+        if (!isActive) return;
 
-  const industries = Array.from(new Set(entrepreneurs.map((e) => e.industry)));
+        setEntrepreneurs((result.data || []).map(normalizeUser));
+        setTotalStartups(result.meta?.pagination?.total ?? 0);
+        if (result.meta?.filters?.industries) {
+          setIndustries(result.meta.filters.industries);
+        }
+      } catch (requestError) {
+        if (!isActive) return;
+        setEntrepreneurs([]);
+        setError(requestError.message || 'Unable to load startups.');
+      } finally {
+        if (isActive) setIsLoading(false);
+      }
+    };
+
+    if (user) {
+      loadEntrepreneurs();
+    }
+
+    return () => {
+      isActive = false;
+    };
+  }, [user, debouncedSearch, selectedIndustries]);
+
+  useEffect(() => {
+    let isActive = true;
+
+    const loadSentRequests = async () => {
+      if (!user) return;
+
+      try {
+        const result = await collaborationApi.list({ type: 'outgoing', per_page: 50 });
+        if (isActive) setSentRequests(result.data || []);
+      } catch {
+        if (isActive) setSentRequests([]);
+      }
+    };
+
+    loadSentRequests();
+
+    return () => {
+      isActive = false;
+    };
+  }, [user]);
 
   const toggleIndustry = (industry) => {
-    setSelectedIndustries((prev) =>
-      prev.includes(industry) ? prev.filter((i) => i !== industry) : [...prev, industry]
+    setSelectedIndustries((previous) =>
+      previous.includes(industry) ? previous.filter((item) => item !== industry) : [...previous, industry]
     );
   };
+
+  if (!user) return null;
 
   return (
     <div className="space-y-6 animate-fade-in">
@@ -59,7 +115,7 @@ export const InvestorDashboard = () => {
           <Input
             placeholder="Search startups, industries, or keywords..."
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onChange={(event) => setSearchQuery(event.target.value)}
             fullWidth
             startAdornment={<Search size={18} />}
           />
@@ -94,7 +150,7 @@ export const InvestorDashboard = () => {
               </div>
               <div>
                 <p className="text-sm font-medium text-primary-700">Total Startups</p>
-                <h3 className="text-xl font-semibold text-primary-900">{entrepreneurs.length}</h3>
+                <h3 className="text-xl font-semibold text-primary-900">{totalStartups}</h3>
               </div>
             </div>
           </CardBody>
@@ -123,7 +179,7 @@ export const InvestorDashboard = () => {
               <div>
                 <p className="text-sm font-medium text-accent-700">Your Connections</p>
                 <h3 className="text-xl font-semibold text-accent-900">
-                  {sentRequests.filter((req) => req.status === 'accepted').length}
+                  {sentRequests.filter((request) => request.status === 'accepted').length}
                 </h3>
               </div>
             </div>
@@ -137,9 +193,16 @@ export const InvestorDashboard = () => {
           <h2 className="text-lg font-medium text-gray-900">Featured Startups</h2>
         </CardHeader>
         <CardBody>
-          {filteredEntrepreneurs.length > 0 ? (
+          {isLoading ? (
+            <div className="text-center py-8 text-gray-500">Loading startups…</div>
+          ) : error ? (
+            <div className="text-center py-8">
+              <AlertCircle size={24} className="mx-auto text-red-500 mb-2" />
+              <p className="text-gray-600">{error}</p>
+            </div>
+          ) : entrepreneurs.length > 0 ? (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {filteredEntrepreneurs.map((entrepreneur) => (
+              {entrepreneurs.map((entrepreneur) => (
                 <EntrepreneurCard key={entrepreneur.id} entrepreneur={entrepreneur} />
               ))}
             </div>

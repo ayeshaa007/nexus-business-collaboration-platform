@@ -45,7 +45,7 @@ async function ensureCsrfCookie() {
   return csrfRequest;
 }
 
-async function send(path, { method = 'GET', body, retryOnCsrfFailure = true } = {}) {
+async function request(path, { method = 'GET', body, retryOnCsrfFailure = true } = {}) {
   const upperMethod = method.toUpperCase();
   const isWrite = !['GET', 'HEAD', 'OPTIONS'].includes(upperMethod);
 
@@ -81,7 +81,7 @@ async function send(path, { method = 'GET', body, retryOnCsrfFailure = true } = 
   // A stale CSRF cookie can happen after a session expires. Refresh it once.
   if (response.status === 419 && isWrite && retryOnCsrfFailure) {
     csrfRequest = null;
-    return send(path, { method, body, retryOnCsrfFailure: false });
+    return request(path, { method, body, retryOnCsrfFailure: false });
   }
 
   const text = await response.text();
@@ -103,11 +103,19 @@ async function send(path, { method = 'GET', body, retryOnCsrfFailure = true } = 
     );
   }
 
-  return json?.data ?? null;
+  return json;
 }
 
 export const api = {
-  get: (path) => send(path),
-  post: (path, body) => send(path, { method: 'POST', body }),
-  patch: (path, body) => send(path, { method: 'PATCH', body }),
+  get: async (path) => (await request(path))?.data ?? null,
+  getPage: async (path) => {
+    const json = await request(path);
+    return {
+      data: json?.data ?? [],
+      meta: json?.meta ?? {},
+    };
+  },
+  post: async (path, body) => (await request(path, { method: 'POST', body }))?.data ?? null,
+  patch: async (path, body) => (await request(path, { method: 'PATCH', body }))?.data ?? null,
+  put: async (path, body) => (await request(path, { method: 'PUT', body }))?.data ?? null,
 };
