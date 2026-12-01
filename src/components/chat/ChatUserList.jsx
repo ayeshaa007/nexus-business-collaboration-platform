@@ -3,7 +3,6 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { formatDistanceToNow } from 'date-fns';
 import { Avatar } from '../ui/Avatar';
 import { Badge } from '../ui/Badge';
-import { findUserById } from '../../data/users';
 import { useAuth } from '../../context/AuthContext';
 
 export const ChatUserList = ({ conversations }) => {
@@ -25,16 +24,15 @@ export const ChatUserList = ({ conversations }) => {
         <div className="space-y-1">
           {conversations.length > 0 ? (
             conversations.map((conversation) => {
-              const otherParticipantId = conversation.participants.find(
-                (id) => id !== currentUser.id
-              );
-              if (!otherParticipantId) return null;
+              const otherUser =
+                conversation.counterpart ??
+                conversation.participants.find((participant) => participant.id !== currentUser.id);
 
-              const otherUser = findUserById(otherParticipantId);
               if (!otherUser) return null;
 
               const lastMessage = conversation.lastMessage;
-              const isActive = activeUserId === otherParticipantId;
+              const unreadCount = conversation.unreadCount ?? 0;
+              const isActive = activeUserId === otherUser.id;
 
               return (
                 <div
@@ -61,7 +59,7 @@ export const ChatUserList = ({ conversations }) => {
                       </h3>
                       {lastMessage && (
                         <span className="text-xs text-gray-500">
-                          {formatDistanceToNow(new Date(lastMessage.timestamp), {
+                          {formatDistanceToNow(new Date(lastMessage.createdAt), {
                             addSuffix: false,
                           })}
                         </span>
@@ -72,16 +70,14 @@ export const ChatUserList = ({ conversations }) => {
                       {lastMessage && (
                         <p className="text-xs text-gray-600 truncate">
                           {lastMessage.senderId === currentUser.id ? 'You: ' : ''}
-                          {lastMessage.content}
+                          {lastMessage.body}
                         </p>
                       )}
-                      {lastMessage &&
-                        !lastMessage.isRead &&
-                        lastMessage.senderId !== currentUser.id && (
-                          <Badge variant="primary" size="sm" rounded>
-                            New
-                          </Badge>
-                        )}
+                      {unreadCount > 0 && (
+                        <Badge variant="primary" size="sm" rounded>
+                          {unreadCount > 9 ? '9+' : unreadCount}
+                        </Badge>
+                      )}
                     </div>
                   </div>
                 </div>

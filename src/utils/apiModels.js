@@ -46,3 +46,28 @@ export const normalizeNotification = (notification) => {
     actor: notification.actor ?? null,
   };
 };
+
+export const normalizeMessage = (message) => {
+  if (!message) return null;
+
+  return {
+    ...message,
+    sender: normalizeUser(message.sender),
+    senderId: message.senderId ?? message.sender?.id ?? null,
+    body: message.body ?? '',
+    createdAt: message.createdAt ?? null,
+    isRead: Boolean(message.isRead),
+  };
+};
+
+export const normalizeConversation = (conversation) => {
+  if (!conversation) return null;
+
+  return {
+    ...conversation,
+    counterpart: normalizeUser(conversation.counterpart),
+    participants: (conversation.participants ?? []).map(normalizeUser),
+    lastMessage: normalizeMessage(conversation.lastMessage),
+    unreadCount: conversation.unreadCount ?? 0,
+  };
+};
