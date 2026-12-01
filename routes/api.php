@@ -4,8 +4,10 @@ use App\Http\Controllers\Api\V1\AdminController;
 use App\Http\Controllers\Api\V1\ApiInfoController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\CollaborationRequestController;
+use App\Http\Controllers\Api\V1\ConversationController;
 use App\Http\Controllers\Api\V1\DirectoryController;
 use App\Http\Controllers\Api\V1\HealthController;
+use App\Http\Controllers\Api\V1\MessageController;
 use App\Http\Controllers\Api\V1\NotificationController;
 use App\Http\Controllers\Api\V1\ProfileController;
 use App\Http\Controllers\Api\V1\UserController;
@@ -54,6 +56,17 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
             ->name('notifications.read-all');
         Route::patch('notifications/{notification}/read', [NotificationController::class, 'markRead'])
             ->name('notifications.read');
+
+        Route::get('conversations', [ConversationController::class, 'index'])->name('conversations.index');
+        Route::post('conversations', [ConversationController::class, 'store'])->name('conversations.store');
+        Route::get('conversations/{conversation:public_id}', [ConversationController::class, 'show'])
+            ->name('conversations.show');
+        Route::patch('conversations/{conversation:public_id}/read', [ConversationController::class, 'markRead'])
+            ->name('conversations.read');
+        Route::get('conversations/{conversation:public_id}/messages', [MessageController::class, 'index'])
+            ->name('conversations.messages.index');
+        Route::post('conversations/{conversation:public_id}/messages', [MessageController::class, 'store'])
+            ->name('conversations.messages.store');
     });
 
     // Entrepreneurs browse investors; investors browse entrepreneurs.
