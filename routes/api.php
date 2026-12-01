@@ -3,8 +3,10 @@
 use App\Http\Controllers\Api\V1\AdminController;
 use App\Http\Controllers\Api\V1\ApiInfoController;
 use App\Http\Controllers\Api\V1\AuthController;
+use App\Http\Controllers\Api\V1\CollaborationRequestController;
 use App\Http\Controllers\Api\V1\DirectoryController;
 use App\Http\Controllers\Api\V1\HealthController;
+use App\Http\Controllers\Api\V1\NotificationController;
 use App\Http\Controllers\Api\V1\ProfileController;
 use App\Http\Controllers\Api\V1\UserController;
 use Illuminate\Support\Facades\Route;
@@ -36,7 +38,22 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
     Route::middleware('auth:sanctum')->group(function (): void {
         Route::get('profile', [ProfileController::class, 'show'])->name('profile.show');
         Route::match(['put', 'patch'], 'profile', [ProfileController::class, 'update'])->name('profile.update');
+
+        Route::get('users', [UserController::class, 'index'])->name('users.index');
         Route::get('users/{user:public_id}', [UserController::class, 'show'])->name('users.show');
+
+        Route::get('collaboration-requests', [CollaborationRequestController::class, 'index'])
+            ->name('collaboration-requests.index');
+        Route::post('collaboration-requests', [CollaborationRequestController::class, 'store'])
+            ->name('collaboration-requests.store');
+        Route::patch('collaboration-requests/{collaborationRequest:public_id}', [CollaborationRequestController::class, 'update'])
+            ->name('collaboration-requests.update');
+
+        Route::get('notifications', [NotificationController::class, 'index'])->name('notifications.index');
+        Route::patch('notifications/read-all', [NotificationController::class, 'markAllRead'])
+            ->name('notifications.read-all');
+        Route::patch('notifications/{notification}/read', [NotificationController::class, 'markRead'])
+            ->name('notifications.read');
     });
 
     // Entrepreneurs browse investors; investors browse entrepreneurs.

@@ -7,6 +7,7 @@ use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
@@ -47,6 +48,21 @@ class User extends Authenticatable
     public function investorProfile(): HasOne
     {
         return $this->hasOne(InvestorProfile::class);
+    }
+
+    public function sentCollaborationRequests(): HasMany
+    {
+        return $this->hasMany(CollaborationRequest::class, 'sender_id');
+    }
+
+    public function receivedCollaborationRequests(): HasMany
+    {
+        return $this->hasMany(CollaborationRequest::class, 'recipient_id');
+    }
+
+    public function userNotifications(): HasMany
+    {
+        return $this->hasMany(UserNotification::class);
     }
 
     public function isAdmin(): bool

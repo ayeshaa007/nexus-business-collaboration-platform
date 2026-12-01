@@ -60,6 +60,107 @@ class DemoUserSeeder extends Seeder
                     'total_investments' => 12,
                     'minimum_investment' => '$250K',
                     'maximum_investment' => '$1.5M',
+                    'location' => 'San Francisco, CA',
+                ],
+            );
+
+            $this->seedUser(
+                user: [
+                    'public_id' => 'e2',
+                    'name' => 'David Chen',
+                    'email' => 'david@greenlife.co',
+                    'role' => UserRole::Entrepreneur,
+                    'avatar_url' => 'https://images.pexels.com/photos/614810/pexels-photo-614810.jpeg',
+                    'bio' => 'Environmental scientist turned entrepreneur. Passionate about sustainable solutions.',
+                ],
+                profile: [
+                    'startup_name' => 'GreenLife Solutions',
+                    'pitch_summary' => 'Biodegradable packaging alternatives for consumer goods and food industry.',
+                    'funding_needed' => '$2M',
+                    'industry' => 'CleanTech',
+                    'location' => 'Portland, OR',
+                    'founded_year' => 2020,
+                    'team_size' => 8,
+                ],
+            );
+
+            $this->seedUser(
+                user: [
+                    'public_id' => 'e3',
+                    'name' => 'Maya Patel',
+                    'email' => 'maya@healthpulse.com',
+                    'role' => UserRole::Entrepreneur,
+                    'avatar_url' => 'https://images.pexels.com/photos/415829/pexels-photo-415829.jpeg',
+                    'bio' => 'Former healthcare professional with an MBA. Building tech to improve patient care.',
+                ],
+                profile: [
+                    'startup_name' => 'HealthPulse',
+                    'pitch_summary' => 'Mobile platform connecting patients with mental health professionals in real-time.',
+                    'funding_needed' => '$800K',
+                    'industry' => 'HealthTech',
+                    'location' => 'Boston, MA',
+                    'founded_year' => 2022,
+                    'team_size' => 5,
+                ],
+            );
+
+            $this->seedUser(
+                user: [
+                    'public_id' => 'e4',
+                    'name' => 'James Wilson',
+                    'email' => 'james@urbanfarm.io',
+                    'role' => UserRole::Entrepreneur,
+                    'avatar_url' => 'https://images.pexels.com/photos/220453/pexels-photo-220453.jpeg',
+                    'bio' => 'Agricultural engineer focused on urban farming solutions and food security.',
+                ],
+                profile: [
+                    'startup_name' => 'UrbanFarm',
+                    'pitch_summary' => 'IoT-enabled vertical farming systems for urban environments and food deserts.',
+                    'funding_needed' => '$3M',
+                    'industry' => 'AgTech',
+                    'location' => 'Chicago, IL',
+                    'founded_year' => 2019,
+                    'team_size' => 14,
+                ],
+            );
+
+            $this->seedUser(
+                user: [
+                    'public_id' => 'i2',
+                    'name' => 'Jennifer Lee',
+                    'email' => 'jennifer@impactvc.org',
+                    'role' => UserRole::Investor,
+                    'avatar_url' => 'https://images.pexels.com/photos/1181686/pexels-photo-1181686.jpeg',
+                    'bio' => 'Impact investor focused on climate tech, sustainable agriculture, and clean energy.',
+                ],
+                profile: [
+                    'investment_interests' => ['CleanTech', 'AgTech', 'Sustainability'],
+                    'investment_stage' => ['Seed', 'Series A', 'Series B'],
+                    'portfolio_companies' => ['SolarFlow', 'EcoPackage', 'CleanWater Solutions'],
+                    'total_investments' => 18,
+                    'minimum_investment' => '$500K',
+                    'maximum_investment' => '$3M',
+                    'location' => 'New York, NY',
+                ],
+            );
+
+            $this->seedUser(
+                user: [
+                    'public_id' => 'i3',
+                    'name' => 'Robert Torres',
+                    'email' => 'robert@healthventures.com',
+                    'role' => UserRole::Investor,
+                    'avatar_url' => 'https://images.pexels.com/photos/834863/pexels-photo-834863.jpeg',
+                    'bio' => 'Healthcare-focused investor with medical background. Looking for innovations in patient care and biotech.',
+                ],
+                profile: [
+                    'investment_interests' => ['HealthTech', 'BioTech', 'Medical Devices'],
+                    'investment_stage' => ['Series A', 'Series B'],
+                    'portfolio_companies' => ['MediTrack', 'BioGenics', 'Patient+'],
+                    'total_investments' => 9,
+                    'minimum_investment' => '$1M',
+                    'maximum_investment' => '$5M',
+                    'location' => 'Boston, MA',
                 ],
             );
         });
