@@ -66,6 +66,26 @@ class User extends Authenticatable
         return $this->hasMany(UserNotification::class);
     }
 
+    public function documents(): HasMany
+    {
+        return $this->hasMany(Document::class, 'owner_id');
+    }
+
+    public function receivedDocumentShares(): HasMany
+    {
+        return $this->hasMany(DocumentShare::class, 'shared_with_user_id');
+    }
+
+    public function createdDocumentShares(): HasMany
+    {
+        return $this->hasMany(DocumentShare::class, 'shared_by_user_id');
+    }
+
+    public function documentActivityLogs(): HasMany
+    {
+        return $this->hasMany(DocumentActivityLog::class, 'actor_id');
+    }
+
     public function conversationParticipants(): HasMany
     {
         return $this->hasMany(ConversationParticipant::class);

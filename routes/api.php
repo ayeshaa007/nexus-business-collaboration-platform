@@ -6,6 +6,9 @@ use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\CollaborationRequestController;
 use App\Http\Controllers\Api\V1\ConversationController;
 use App\Http\Controllers\Api\V1\DirectoryController;
+use App\Http\Controllers\Api\V1\DocumentActivityController;
+use App\Http\Controllers\Api\V1\DocumentController;
+use App\Http\Controllers\Api\V1\DocumentShareController;
 use App\Http\Controllers\Api\V1\HealthController;
 use App\Http\Controllers\Api\V1\MessageController;
 use App\Http\Controllers\Api\V1\NotificationController;
@@ -67,6 +70,25 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
             ->name('conversations.messages.index');
         Route::post('conversations/{conversation:public_id}/messages', [MessageController::class, 'store'])
             ->name('conversations.messages.store');
+
+        Route::get('documents', [DocumentController::class, 'index'])->name('documents.index');
+        Route::post('documents', [DocumentController::class, 'store'])->name('documents.store');
+        Route::get('documents/{document:public_id}', [DocumentController::class, 'show'])
+            ->name('documents.show');
+        Route::get('documents/{document:public_id}/download', [DocumentController::class, 'download'])
+            ->name('documents.download');
+        Route::delete('documents/{document:public_id}', [DocumentController::class, 'destroy'])
+            ->name('documents.destroy');
+
+        Route::get('documents/{document:public_id}/shares', [DocumentShareController::class, 'index'])
+            ->name('documents.shares.index');
+        Route::post('documents/{document:public_id}/shares', [DocumentShareController::class, 'store'])
+            ->name('documents.shares.store');
+        Route::delete('documents/{document:public_id}/shares/{share:public_id}', [DocumentShareController::class, 'destroy'])
+            ->name('documents.shares.destroy');
+
+        Route::get('documents/{document:public_id}/activity', [DocumentActivityController::class, 'index'])
+            ->name('documents.activity.index');
     });
 
     // Entrepreneurs browse investors; investors browse entrepreneurs.
