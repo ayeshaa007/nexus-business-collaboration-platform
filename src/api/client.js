@@ -60,8 +60,13 @@ async function request(path, { method = 'GET', body, retryOnCsrfFailure = true }
     headers['X-XSRF-TOKEN'] = xsrfToken;
   }
 
+  const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
+
   let payload;
-  if (body !== undefined) {
+  if (body !== undefined && isFormData) {
+    // Let the browser set the multipart boundary; never set Content-Type manually.
+    payload = body;
+  } else if (body !== undefined) {
     headers['Content-Type'] = 'application/json';
     payload = JSON.stringify(body);
   }
@@ -106,6 +111,22 @@ async function request(path, { method = 'GET', body, retryOnCsrfFailure = true }
   return json;
 }
 
+function parseFilename(disposition) {
+  if (!disposition) return null;
+
+  const utf8Match = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+  if (utf8Match) {
+    try {
+      return decodeURIComponent(utf8Match[1].trim().replace(/^"|"$/g, ''));
+    } catch {
+      return utf8Match[1].trim().replace(/^"|"$/g, '');
+    }
+  }
+
+  const match = disposition.match(/filename="?([^";]+)"?/i);
+  return match ? match[1].trim() : null;
+}
+
 export const api = {
   get: async (path) => (await request(path))?.data ?? null,
   getPage: async (path) => {
@@ -118,4 +139,38 @@ export const api = {
   post: async (path, body) => (await request(path, { method: 'POST', body }))?.data ?? null,
   patch: async (path, body) => (await request(path, { method: 'PATCH', body }))?.data ?? null,
   put: async (path, body) => (await request(path, { method: 'PUT', body }))?.data ?? null,
+  delete: async (path) => (await request(path, { method: 'DELETE' }))?.data ?? null,
+  upload: async (path, formData) => (await request(path, { method: 'POST', body: formData }))?.data ?? null,
+  download: async (path) => {
+    let response;
+    try {
+      response = await fetch(`${API_BASE_URL}${API_PREFIX}${path}`, {
+        method: 'GET',
+        credentials: 'include',
+        headers: { Accept: 'application/json, application/octet-stream' },
+      });
+    } catch {
+      throw new ApiError('Unable to reach the server. Please try again.', 0);
+    }
+
+    if (!response.ok) {
+      let json = null;
+      try {
+        json = await response.json();
+      } catch {
+        json = null;
+      }
+
+      throw new ApiError(
+        json?.message || `Download failed with status ${response.status}.`,
+        response.status,
+        json?.errors || {},
+      );
+    }
+
+    return {
+      blob: await response.blob(),
+      filename: parseFilename(response.headers.get('content-disposition')),
+    };
+  },
 };

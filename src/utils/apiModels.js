@@ -60,6 +60,45 @@ export const normalizeMessage = (message) => {
   };
 };
 
+export const normalizeDocument = (document) => {
+  if (!document) return null;
+
+  return {
+    ...document,
+    name: document.name || 'Untitled document',
+    category: document.category || 'other',
+    categoryLabel: document.categoryLabel || 'Other',
+    size: Number(document.size ?? 0),
+    owner: normalizeUser(document.owner),
+    isOwner: Boolean(document.isOwner),
+    sharedWithMe: Boolean(document.sharedWithMe),
+    permission: document.permission || (document.isOwner ? 'owner' : 'view'),
+    activeShareCount: Number(document.activeShareCount ?? 0),
+  };
+};
+
+export const normalizeDocumentShare = (share) => {
+  if (!share) return null;
+
+  return {
+    ...share,
+    recipient: normalizeUser(share.recipient),
+    sharedBy: normalizeUser(share.sharedBy),
+    isActive: Boolean(share.isActive),
+    isExpired: Boolean(share.isExpired),
+  };
+};
+
+export const normalizeDocumentActivity = (activity) => {
+  if (!activity) return null;
+
+  return {
+    ...activity,
+    actor: normalizeUser(activity.actor),
+    metadata: activity.metadata ?? {},
+  };
+};
+
 export const normalizeConversation = (conversation) => {
   if (!conversation) return null;
 
