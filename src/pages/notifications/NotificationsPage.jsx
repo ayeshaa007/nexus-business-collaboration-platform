@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
-  AlertCircle, Bell, ChevronLeft, ChevronRight, DollarSign, MessageCircle, UserPlus,
+  AlertCircle, Bell, Briefcase, ChevronLeft, ChevronRight, DollarSign, MessageCircle, UserPlus,
 } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
 import { Card, CardBody } from '../../components/ui/Card';
@@ -92,6 +92,13 @@ export const NotificationsPage = () => {
       case 'collaboration_request_declined':
       case 'collaboration_request_cancelled':
         return <DollarSign size={16} className="text-accent-600" />;
+      case 'deal_proposed':
+      case 'deal_status_updated':
+      case 'deal_accepted':
+      case 'deal_rejected':
+      case 'deal_closed':
+      case 'deal_document_linked':
+        return <Briefcase size={16} className="text-primary-600" />;
       default:
         return <Bell size={16} className="text-gray-600" />;
     }

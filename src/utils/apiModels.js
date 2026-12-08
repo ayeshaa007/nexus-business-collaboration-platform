@@ -110,3 +110,33 @@ export const normalizeConversation = (conversation) => {
     unreadCount: conversation.unreadCount ?? 0,
   };
 };
+
+export const normalizeDeal = (deal) => {
+  if (!deal) return null;
+
+  return {
+    ...deal,
+    proposedAmount: deal.proposedAmount ?? '0.00',
+    proposedAmountMinor: Number(deal.proposedAmountMinor ?? 0),
+    currency: deal.currency || 'USD',
+    entrepreneur: normalizeUser(deal.entrepreneur),
+    investor: normalizeUser(deal.investor),
+    counterpart: normalizeUser(deal.counterpart),
+    initiatedBy: normalizeUser(deal.initiatedBy),
+    permissions: deal.permissions ?? {},
+    allowedTransitions: deal.allowedTransitions ?? [],
+  };
+};
+
+export const normalizeDealActivity = (activity) => {
+  if (!activity) return null;
+
+  return {
+    ...activity,
+    actor: normalizeUser(activity.actor),
+    oldValues: activity.oldValues ?? {},
+    newValues: activity.newValues ?? {},
+    metadata: activity.metadata ?? {},
+  };
+};
+
