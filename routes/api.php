@@ -5,6 +5,9 @@ use App\Http\Controllers\Api\V1\ApiInfoController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\CollaborationRequestController;
 use App\Http\Controllers\Api\V1\ConversationController;
+use App\Http\Controllers\Api\V1\DealActivityController;
+use App\Http\Controllers\Api\V1\DealController;
+use App\Http\Controllers\Api\V1\DealDocumentController;
 use App\Http\Controllers\Api\V1\DirectoryController;
 use App\Http\Controllers\Api\V1\DocumentActivityController;
 use App\Http\Controllers\Api\V1\DocumentController;
@@ -89,6 +92,21 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
 
         Route::get('documents/{document:public_id}/activity', [DocumentActivityController::class, 'index'])
             ->name('documents.activity.index');
+
+        Route::get('deals', [DealController::class, 'index'])->name('deals.index');
+        Route::post('deals', [DealController::class, 'store'])->name('deals.store');
+        Route::get('deals/{deal:public_id}', [DealController::class, 'show'])->name('deals.show');
+        Route::patch('deals/{deal:public_id}', [DealController::class, 'update'])->name('deals.update');
+        Route::patch('deals/{deal:public_id}/status', [DealController::class, 'transition'])
+            ->name('deals.status');
+        Route::get('deals/{deal:public_id}/activity', [DealActivityController::class, 'index'])
+            ->name('deals.activity.index');
+        Route::get('deals/{deal:public_id}/documents', [DealDocumentController::class, 'index'])
+            ->name('deals.documents.index');
+        Route::post('deals/{deal:public_id}/documents', [DealDocumentController::class, 'store'])
+            ->name('deals.documents.store');
+        Route::delete('deals/{deal:public_id}/documents/{document:public_id}', [DealDocumentController::class, 'destroy'])
+            ->name('deals.documents.destroy');
     });
 
     // Entrepreneurs browse investors; investors browse entrepreneurs.
