@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Users, PieChart, Filter, Search, PlusCircle, AlertCircle } from 'lucide-react';
+import { Users, PieChart, Filter, Search, PlusCircle, AlertCircle, Calendar } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { Card, CardBody, CardHeader } from '../../components/ui/Card';
 import { Input } from '../../components/ui/Input';
 import { Badge } from '../../components/ui/Badge';
 import { EntrepreneurCard } from '../../components/entrepreneur/EntrepreneurCard';
+import { UpcomingMeetingsCard } from '../../components/meetings/UpcomingMeetingsCard';
 import { useAuth } from '../../context/AuthContext';
 import { collaborationApi } from '../../api/collaboration';
 import { usersApi } from '../../api/users';
@@ -20,6 +21,7 @@ export const InvestorDashboard = () => {
   const [industries, setIndustries] = useState([]);
   const [totalStartups, setTotalStartups] = useState(0);
   const [sentRequests, setSentRequests] = useState([]);
+  const [upcomingMeetingCount, setUpcomingMeetingCount] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -141,7 +143,7 @@ export const InvestorDashboard = () => {
       </div>
 
       {/* Stats summary */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         <Card className="bg-primary-50 border border-primary-100">
           <CardBody>
             <div className="flex items-center">
@@ -185,7 +187,23 @@ export const InvestorDashboard = () => {
             </div>
           </CardBody>
         </Card>
+
+        <Card className="bg-success-50 border border-success-100">
+          <CardBody>
+            <div className="flex items-center">
+              <div className="p-3 bg-green-100 rounded-full mr-4">
+                <Calendar size={20} className="text-success-700" />
+              </div>
+              <div>
+                <p className="text-sm font-medium text-success-700">Upcoming Meetings</p>
+                <h3 className="text-xl font-semibold text-success-900">{upcomingMeetingCount}</h3>
+              </div>
+            </div>
+          </CardBody>
+        </Card>
       </div>
+
+      <UpcomingMeetingsCard onCount={setUpcomingMeetingCount} />
 
       {/* Entrepreneurs grid */}
       <Card>

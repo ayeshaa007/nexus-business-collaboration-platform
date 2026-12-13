@@ -20,12 +20,15 @@ import { Avatar } from '../ui/Avatar';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
+import { Link } from 'react-router-dom';
 import { dealsApi } from '../../api/deals';
 import { documentsApi } from '../../api/documents';
+import { meetingsApi } from '../../api/meetings';
 import {
   normalizeDeal,
   normalizeDealActivity,
   normalizeDocument,
+  normalizeMeeting,
 } from '../../utils/apiModels';
 import {
   activityDescription,
@@ -46,6 +49,13 @@ import {
   downloadBlob,
   formatFileSize,
 } from '../../utils/documents';
+import {
+  formatViewerDateTime,
+  meetingErrorMessage,
+  meetingStatusVariant,
+  meetingTypeLabel,
+  meetingVisualState,
+} from '../../utils/meetings';
 
 const emptyMeta = { currentPage: 1, lastPage: 1, total: 0 };
 
@@ -101,6 +111,12 @@ export const DealDetailsModal = ({ isOpen, dealId, onClose, onChanged }) => {
   const [documentPage, setDocumentPage] = useState(1);
   const [isLoadingDocuments, setIsLoadingDocuments] = useState(false);
   const [documentError, setDocumentError] = useState('');
+
+  const [meetings, setMeetings] = useState([]);
+  const [meetingMeta, setMeetingMeta] = useState(emptyMeta);
+  const [meetingPage, setMeetingPage] = useState(1);
+  const [isLoadingMeetings, setIsLoadingMeetings] = useState(false);
+  const [meetingError, setMeetingError] = useState('');
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkSearch, setLinkSearch] = useState('');
   const [linkResults, setLinkResults] = useState([]);
@@ -165,6 +181,28 @@ export const DealDetailsModal = ({ isOpen, dealId, onClose, onChanged }) => {
     }
   }, [dealId, documentPage]);
 
+  const loadMeetings = useCallback(async () => {
+    if (!dealId) return;
+
+    setIsLoadingMeetings(true);
+    setMeetingError('');
+
+    try {
+      const response = await meetingsApi.list({
+        dealId,
+        page: meetingPage,
+        per_page: 5,
+      });
+
+      setMeetings((response.data || []).map(normalizeMeeting).filter(Boolean));
+      setMeetingMeta(response.meta?.pagination || emptyMeta);
+    } catch (loadError) {
+      setMeetingError(meetingErrorMessage(loadError));
+    } finally {
+      setIsLoadingMeetings(false);
+    }
+  }, [dealId, meetingPage]);
+
   useEffect(() => {
     if (!isOpen) return;
 
@@ -174,8 +212,10 @@ export const DealDetailsModal = ({ isOpen, dealId, onClose, onChanged }) => {
     setActionError('');
     setActivityPage(1);
     setDocumentPage(1);
+    setMeetingPage(1);
     setActivities([]);
     setDocuments([]);
+    setMeetings([]);
     setLinkOpen(false);
     setLinkSearch('');
     setLinkResults([]);
@@ -191,6 +231,11 @@ export const DealDetailsModal = ({ isOpen, dealId, onClose, onChanged }) => {
     if (!isOpen || tab !== 'documents') return;
     loadDocuments();
   }, [isOpen, tab, loadDocuments]);
+
+  useEffect(() => {
+    if (!isOpen || tab !== 'meetings') return;
+    loadMeetings();
+  }, [isOpen, tab, loadMeetings]);
 
   useEffect(() => {
     if (!isOpen || !linkOpen) return undefined;
@@ -373,6 +418,7 @@ export const DealDetailsModal = ({ isOpen, dealId, onClose, onChanged }) => {
     { id: 'overview', label: 'Overview' },
     { id: 'activity', label: 'Activity' },
     { id: 'documents', label: 'Documents' },
+    { id: 'meetings', label: 'Meetings' },
   ];
 
   return (
@@ -756,6 +802,100 @@ export const DealDetailsModal = ({ isOpen, dealId, onClose, onChanged }) => {
                           isLoadingActivity || activityMeta.currentPage >= activityMeta.lastPage
                         }
                         onClick={() => setActivityPage((value) => value + 1)}
+                      >
+                        Next
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {tab === 'meetings' && (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-sm text-gray-600">
+                      Meetings linked to this deal. Only deal participants can be invited.
+                    </p>
+                    <Link
+                      to="/calendar"
+                      className="text-sm font-medium text-primary-600 hover:text-primary-500"
+                    >
+                      Open calendar
+                    </Link>
+                  </div>
+
+                  {meetingError && (
+                    <div className="flex items-start gap-2 rounded-lg border border-error-500/40 bg-error-50 p-3 text-sm text-error-700">
+                      <AlertCircle size={16} className="mt-0.5 flex-shrink-0" />
+                      <span>{meetingError}</span>
+                    </div>
+                  )}
+
+                  {isLoadingMeetings ? (
+                    <div className="flex items-center justify-center gap-2 py-12 text-sm text-gray-500">
+                      <Loader2 size={18} className="animate-spin" />
+                      Loading meetings...
+                    </div>
+                  ) : meetings.length === 0 ? (
+                    <p className="py-12 text-center text-sm text-gray-500">
+                      No meetings are linked to this deal yet. Schedule one from the calendar
+                      and select this deal.
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {meetings.map((meeting) => {
+                        const state = meetingVisualState(meeting);
+
+                        return (
+                          <div
+                            key={meeting.id}
+                            className="flex flex-wrap items-start justify-between gap-2 rounded-lg border border-gray-200 p-3"
+                          >
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-medium text-gray-900">
+                                {meeting.title}
+                              </p>
+                              <p className="mt-0.5 text-xs text-gray-500">
+                                {formatViewerDateTime(meeting.startsAt)} ·{' '}
+                                {meeting.timezone} · {meetingTypeLabel(meeting.meetingType)}
+                              </p>
+                              {meeting.viewerInvitation && (
+                                <p className="mt-0.5 text-xs capitalize text-gray-500">
+                                  Your invitation: {meeting.viewerInvitation.status}
+                                </p>
+                              )}
+                            </div>
+                            <Badge variant={meetingStatusVariant(meeting.status)} size="sm">
+                              {state.label}
+                            </Badge>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {meetingMeta.lastPage > 1 && (
+                    <div className="mt-4 flex items-center justify-between border-t border-gray-200 pt-3">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        leftIcon={<ChevronLeft size={14} />}
+                        disabled={isLoadingMeetings || meetingMeta.currentPage <= 1}
+                        onClick={() => setMeetingPage((value) => Math.max(1, value - 1))}
+                      >
+                        Previous
+                      </Button>
+                      <span className="text-xs text-gray-500">
+                        Page {meetingMeta.currentPage} of {meetingMeta.lastPage}
+                      </span>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        rightIcon={<ChevronRight size={14} />}
+                        disabled={
+                          isLoadingMeetings || meetingMeta.currentPage >= meetingMeta.lastPage
+                        }
+                        onClick={() => setMeetingPage((value) => value + 1)}
                       >
                         Next
                       </Button>

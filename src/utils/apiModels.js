@@ -140,3 +140,44 @@ export const normalizeDealActivity = (activity) => {
   };
 };
 
+export const normalizeMeetingParticipant = (participant) => {
+  if (!participant) return null;
+
+  return {
+    ...participant,
+    user: normalizeUser(participant.user),
+    invitationStatus: participant.invitationStatus || 'pending',
+    invitationStatusLabel: participant.invitationStatusLabel || 'Pending',
+  };
+};
+
+export const normalizeMeeting = (meeting) => {
+  if (!meeting) return null;
+
+  return {
+    ...meeting,
+    organizer: normalizeUser(meeting.organizer),
+    participants: (meeting.participants || [])
+      .map(normalizeMeetingParticipant)
+      .filter(Boolean),
+    deal: meeting.deal ?? null,
+    viewerInvitation: meeting.viewerInvitation ?? null,
+    permissions: meeting.permissions ?? {},
+    allowedStatusTransitions: meeting.allowedStatusTransitions ?? [],
+    participantCount: Number(meeting.participantCount ?? 0),
+  };
+};
+
+export const normalizeMeetingActivity = (activity) => {
+  if (!activity) return null;
+
+  return {
+    ...activity,
+    actor: normalizeUser(activity.actor),
+    oldValues: activity.oldValues ?? {},
+    newValues: activity.newValues ?? {},
+    metadata: activity.metadata ?? {},
+  };
+};
+
+

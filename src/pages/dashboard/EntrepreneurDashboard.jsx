@@ -7,6 +7,7 @@ import { Card, CardBody, CardHeader } from '../../components/ui/Card';
 import { Badge } from '../../components/ui/Badge';
 import { CollaborationRequestCard } from '../../components/collaboration/CollaborationRequestCard';
 import { InvestorCard } from '../../components/investor/InvestorCard';
+import { UpcomingMeetingsCard } from '../../components/meetings/UpcomingMeetingsCard';
 import { useAuth } from '../../context/AuthContext';
 import { collaborationApi } from '../../api/collaboration';
 import { usersApi } from '../../api/users';
@@ -16,6 +17,7 @@ export const EntrepreneurDashboard = () => {
   const { user } = useAuth();
   const [collaborationRequests, setCollaborationRequests] = useState([]);
   const [recommendedInvestors, setRecommendedInvestors] = useState([]);
+  const [upcomingMeetingCount, setUpcomingMeetingCount] = useState(0);
   const [isLoadingRequests, setIsLoadingRequests] = useState(true);
   const [isLoadingInvestors, setIsLoadingInvestors] = useState(true);
   const [requestsError, setRequestsError] = useState('');
@@ -133,7 +135,7 @@ export const EntrepreneurDashboard = () => {
               </div>
               <div>
                 <p className="text-sm font-medium text-accent-700">Upcoming Meetings</p>
-                <h3 className="text-xl font-semibold text-accent-900">2</h3>
+                <h3 className="text-xl font-semibold text-accent-900">{upcomingMeetingCount}</h3>
               </div>
             </div>
           </CardBody>
@@ -200,6 +202,7 @@ export const EntrepreneurDashboard = () => {
 
         {/* Recommended investors */}
         <div className="space-y-4">
+          <UpcomingMeetingsCard onCount={setUpcomingMeetingCount} />
           <Card>
             <CardHeader className="flex justify-between items-center">
               <h2 className="text-lg font-medium text-gray-900">Recommended Investors</h2>

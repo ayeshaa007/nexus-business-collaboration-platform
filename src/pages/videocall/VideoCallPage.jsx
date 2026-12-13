@@ -1,26 +1,81 @@
-import React, { useState } from 'react';
-import { Phone, Video, Calendar, User } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Phone, Video, Calendar, User, AlertCircle, Loader2 } from 'lucide-react';
 import { VideoCall } from '../../components/videocall/VideoCall';
 import { Card, CardBody, CardHeader } from '../../components/ui/Card';
 import { Avatar } from '../../components/ui/Avatar';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { users } from '../../data/users';
-import { meetingRequests } from '../../data/calendarData';
+import { useAuth } from '../../context/AuthContext';
+import { meetingsApi } from '../../api/meetings';
+import { normalizeMeeting } from '../../utils/apiModels';
+import {
+  formatViewerDate,
+  formatViewerTimeRange,
+  meetingErrorMessage,
+  meetingVisualState,
+} from '../../utils/meetings';
 
 export const VideoCallPage = () => {
+  const { user } = useAuth();
   const [activeCall, setActiveCall] = useState(null);
   const [activeParticipant, setActiveParticipant] = useState(null);
+  const [meetings, setMeetings] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState('');
 
-  const confirmedMeetings = meetingRequests.filter((m) => m.status === 'confirmed');
+  useEffect(() => {
+    let isActive = true;
+
+    const load = async () => {
+      setIsLoading(true);
+      setError('');
+
+      try {
+        const response = await meetingsApi.list({
+          upcoming: true,
+          status: 'scheduled',
+          per_page: 20,
+        });
+
+        if (isActive) {
+          setMeetings((response.data || []).map(normalizeMeeting).filter(Boolean));
+        }
+      } catch (loadError) {
+        if (isActive) setError(meetingErrorMessage(loadError));
+      } finally {
+        if (isActive) setIsLoading(false);
+      }
+    };
+
+    if (user) {
+      load();
+    }
+
+    return () => {
+      isActive = false;
+    };
+  }, [user]);
+
+  const confirmedMeetings = meetings.filter(
+    (meeting) =>
+      meeting.meetingType === 'virtual' &&
+      (meeting.isOrganizer || meeting.viewerInvitation?.status === 'accepted'),
+  );
+
+  const counterpartFor = (meeting) =>
+    meeting.isOrganizer
+      ? meeting.participants?.find((participant) => participant.user)?.user
+      : meeting.organizer;
 
   const startCall = (meeting) => {
-    const participant = users.find((u) => u.id === meeting.requesterId) || {
-      id: meeting.requesterId,
-      name: meeting.requesterName,
-      avatarUrl: meeting.requesterAvatar,
-    };
-    setActiveParticipant(participant);
+    const counterpart = counterpartFor(meeting);
+
+    setActiveParticipant({
+      id: counterpart?.id || meeting.id,
+      name: counterpart?.name || 'Meeting participant',
+      avatarUrl: counterpart?.avatarUrl,
+    });
     setActiveCall(meeting);
   };
 
@@ -65,47 +120,65 @@ export const VideoCallPage = () => {
                 </div>
               </CardHeader>
               <CardBody>
-                {confirmedMeetings.length === 0 ? (
+                {isLoading ? (
+                  <div className="flex items-center justify-center gap-2 py-10 text-sm text-gray-500">
+                    <Loader2 size={18} className="animate-spin" />
+                    Loading scheduled meetings...
+                  </div>
+                ) : error ? (
+                  <div className="py-10 text-center">
+                    <AlertCircle size={28} className="mx-auto mb-2 text-error-500" />
+                    <p className="text-sm text-gray-700">{error}</p>
+                  </div>
+                ) : confirmedMeetings.length === 0 ? (
                   <div className="text-center py-10 text-gray-400">
                     <Video size={36} className="mx-auto mb-3" />
-                    <p>No confirmed meetings yet. Check your Calendar page.</p>
+                    <p>No confirmed virtual meetings yet. Check your Calendar page.</p>
                   </div>
                 ) : (
                   <div className="space-y-3">
-                    {confirmedMeetings.map((m) => (
-                      <div
-                        key={m.id}
-                        className="flex items-center justify-between p-4 border border-gray-200 rounded-xl hover:bg-gray-50 transition-colors"
-                      >
-                        <div className="flex items-center gap-3">
-                          <Avatar
-                            src={m.requesterAvatar}
-                            alt={m.requesterName}
-                            size="md"
-                            status="online"
-                          />
-                          <div>
-                            <p className="font-medium text-gray-900">{m.title}</p>
-                            <p className="text-sm text-gray-500">
-                              {m.date} · {m.startTime}–{m.endTime}
-                            </p>
-                            {m.notes && (
-                              <p className="text-xs text-gray-400 mt-0.5">{m.notes}</p>
-                            )}
+                    {confirmedMeetings.map((m) => {
+                      const counterpart = counterpartFor(m);
+                      const state = meetingVisualState(m);
+
+                      return (
+                        <div
+                          key={m.id}
+                          className="flex items-center justify-between p-4 border border-gray-200 rounded-xl hover:bg-gray-50 transition-colors"
+                        >
+                          <div className="flex items-center gap-3">
+                            <Avatar
+                              src={counterpart?.avatarUrl}
+                              alt={counterpart?.name || 'Participant'}
+                              size="md"
+                              status="online"
+                            />
+                            <div>
+                              <p className="font-medium text-gray-900">{m.title}</p>
+                              <p className="text-sm text-gray-500">
+                                {formatViewerDate(m.startsAt)} ·{' '}
+                                {formatViewerTimeRange(m.startsAt, m.endsAt)}
+                              </p>
+                              {m.location && (
+                                <p className="text-xs text-gray-400 mt-0.5">{m.location}</p>
+                              )}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <Badge variant={state.variant} size="sm">
+                              {state.label}
+                            </Badge>
+                            <Button
+                              size="sm"
+                              leftIcon={<Video size={14} />}
+                              onClick={() => startCall(m)}
+                            >
+                              Join
+                            </Button>
                           </div>
                         </div>
-                        <div className="flex items-center gap-2">
-                          <Badge variant="success" size="sm">Confirmed</Badge>
-                          <Button
-                            size="sm"
-                            leftIcon={<Video size={14} />}
-                            onClick={() => startCall(m)}
-                          >
-                            Join
-                          </Button>
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </CardBody>

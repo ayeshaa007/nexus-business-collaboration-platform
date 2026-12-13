@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
-  AlertCircle, Bell, Briefcase, ChevronLeft, ChevronRight, DollarSign, MessageCircle, UserPlus,
+  AlertCircle, Bell, Briefcase, CalendarDays, ChevronLeft, ChevronRight, DollarSign, MessageCircle, UserPlus,
 } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
 import { Card, CardBody } from '../../components/ui/Card';
@@ -99,6 +99,14 @@ export const NotificationsPage = () => {
       case 'deal_closed':
       case 'deal_document_linked':
         return <Briefcase size={16} className="text-primary-600" />;
+      case 'meeting_invited':
+      case 'meeting_invitation_accepted':
+      case 'meeting_invitation_declined':
+      case 'meeting_rescheduled':
+      case 'meeting_cancelled':
+      case 'meeting_completed':
+      case 'meeting_reminder':
+        return <CalendarDays size={16} className="text-accent-600" />;
       default:
         return <Bell size={16} className="text-gray-600" />;
     }

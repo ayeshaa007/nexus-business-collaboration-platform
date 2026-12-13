@@ -1,294 +1,446 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
-  ChevronLeft, ChevronRight, Plus, Clock, Check, X, Calendar,
-} from 'lucide-react';
+  addDays,
+  addMonths,
+  addWeeks,
+  eachDayOfInterval,
+  endOfMonth,
+  endOfWeek,
+  format,
+  isSameMonth,
+  isToday,
+  startOfMonth,
+  startOfWeek,
+  subMonths,
+} from 'date-fns';
+import { Calendar, ChevronLeft, ChevronRight, Clock, Plus, Users } from 'lucide-react';
 import { Avatar } from '../ui/Avatar';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { Card, CardBody, CardHeader } from '../ui/Card';
+import {
+  formatViewerTime,
+  meetingDateKey,
+  meetingVisualState,
+} from '../../utils/meetings';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const MONTHS = [
-  'January','February','March','April','May','June',
-  'July','August','September','October','November','December',
+const VIEWS = [
+  { value: 'month', label: 'Month' },
+  { value: 'week', label: 'Week' },
+  { value: 'day', label: 'Day' },
 ];
 
-const statusVariant = { confirmed: 'success', pending: 'warning', declined: 'error' };
-const statusLabel = { confirmed: 'Confirmed', pending: 'Pending', declined: 'Declined' };
+const sortMeetings = (items) =>
+  [...items].sort((a, b) => new Date(a.startsAt) - new Date(b.startsAt));
+
+const counterpartFor = (meeting, viewerId) => {
+  if (!meeting) return null;
+
+  if (meeting.isOrganizer || meeting.organizer?.id === viewerId) {
+    return meeting.participants?.find((participant) => participant.user)?.user || null;
+  }
+
+  return meeting.organizer || null;
+};
+
+const MeetingChip = ({ meeting, onClick, compact = false }) => {
+  const state = meetingVisualState(meeting);
+
+  return (
+    <button
+      type="button"
+      onClick={(event) => {
+        event.stopPropagation();
+        onClick?.(meeting);
+      }}
+      className={`w-full truncate rounded border px-1.5 py-0.5 text-left text-[11px] font-medium transition hover:opacity-80 ${state.chip}`}
+      title={`${meeting.title} · ${formatViewerTime(meeting.startsAt)}`}
+    >
+      {!compact && (
+        <span className="mr-1 font-normal opacity-75">
+          {formatViewerTime(meeting.startsAt)}
+        </span>
+      )}
+      {meeting.title}
+    </button>
+  );
+};
 
 export const MeetingCalendar = ({
   meetings = [],
-  availabilitySlots = [],
-  onAccept,
-  onDecline,
-  onAddSlot,
-  onSchedule,
+  onSelectMeeting,
+  onCreate,
+  currentUser,
+  className = '',
 }) => {
   const today = new Date();
-  const [viewDate, setViewDate] = useState(new Date(today.getFullYear(), today.getMonth(), 1));
-  const [selectedDate, setSelectedDate] = useState(null);
-  const [showAddSlot, setShowAddSlot] = useState(false);
-  const [showSchedule, setShowSchedule] = useState(false);
-  const [newSlot, setNewSlot] = useState({ startTime: '09:00', endTime: '10:00' });
-  const [scheduleForm, setScheduleForm] = useState({ title: '', notes: '', startTime: '09:00', endTime: '10:00' });
+  const [cursor, setCursor] = useState(today);
+  const [view, setView] = useState('month');
+  const [selectedDate, setSelectedDate] = useState(meetingDateKey(today));
 
-  const year = viewDate.getFullYear();
-  const month = viewDate.getMonth();
-  const firstDay = new Date(year, month, 1).getDay();
-  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const meetingsByDay = useMemo(() => {
+    const map = new Map();
 
-  const prevMonth = () => setViewDate(new Date(year, month - 1, 1));
-  const nextMonth = () => setViewDate(new Date(year, month + 1, 1));
+    meetings.forEach((meeting) => {
+      const key = meetingDateKey(meeting.startsAt);
 
-  const dateStr = (d) => {
-    const dd = d < 10 ? `0${d}` : d;
-    const mm = month + 1 < 10 ? `0${month + 1}` : month + 1;
-    return `${year}-${mm}-${dd}`;
-  };
+      if (!key) return;
 
-  const meetingsOnDate = (d) =>
-    meetings.filter((m) => m.date === dateStr(d));
-  const slotsOnDate = (d) =>
-    availabilitySlots.filter((s) => s.date === dateStr(d));
-  const hasMeeting = (d) => meetingsOnDate(d).length > 0;
-  const hasSlot = (d) => slotsOnDate(d).some((s) => !s.isBooked);
+      if (!map.has(key)) map.set(key, []);
+      map.get(key).push(meeting);
+    });
 
-  const selectedMeetings = selectedDate ? meetingsOnDate(selectedDate) : [];
-  const selectedSlots = selectedDate ? slotsOnDate(selectedDate) : [];
+    map.forEach((items, key) => map.set(key, sortMeetings(items)));
 
-  const handleAddSlot = () => {
-    if (onAddSlot && selectedDate) {
-      onAddSlot({ date: dateStr(selectedDate), ...newSlot });
-      setShowAddSlot(false);
+    return map;
+  }, [meetings]);
+
+  const meetingsOn = (date) => meetingsByDay.get(meetingDateKey(date)) || [];
+
+  const monthStart = startOfMonth(cursor);
+  const monthEnd = endOfMonth(cursor);
+  const gridStart = startOfWeek(monthStart, { weekStartsOn: 0 });
+  const gridEnd = endOfWeek(monthEnd, { weekStartsOn: 0 });
+  const monthDays = eachDayOfInterval({ start: gridStart, end: gridEnd });
+
+  const weekStart = startOfWeek(cursor, { weekStartsOn: 0 });
+  const weekDays = eachDayOfInterval({
+    start: weekStart,
+    end: endOfWeek(cursor, { weekStartsOn: 0 }),
+  });
+
+  const title = useMemo(() => {
+    if (view === 'month') return format(cursor, 'MMMM yyyy');
+    if (view === 'week') {
+      return `${format(weekStart, 'MMM d')} – ${format(addDays(weekStart, 6), 'MMM d, yyyy')}`;
     }
+    return format(cursor, 'EEEE, MMM d, yyyy');
+  }, [cursor, view, weekStart]);
+
+  const step = (direction) => {
+    if (view === 'month') setCursor((value) => addMonths(value, direction));
+    else if (view === 'week') setCursor((value) => addWeeks(value, direction));
+    else setCursor((value) => addDays(value, direction));
   };
 
-  const handleSchedule = () => {
-    if (onSchedule && selectedDate) {
-      onSchedule({ date: dateStr(selectedDate), ...scheduleForm });
-      setShowSchedule(false);
-      setScheduleForm({ title: '', notes: '', startTime: '09:00', endTime: '10:00' });
-    }
+  const goToday = () => {
+    const now = new Date();
+    setCursor(now);
+    setSelectedDate(meetingDateKey(now));
   };
 
-  const cells = [];
-  for (let i = 0; i < firstDay; i++) cells.push(null);
-  for (let d = 1; d <= daysInMonth; d++) cells.push(d);
+  const selectedMeetings = meetingsByDay.get(selectedDate) || [];
+  const selectedDateObj = new Date(`${selectedDate}T12:00:00`);
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-      {/* Calendar grid */}
+    <div className={`grid grid-cols-1 gap-6 lg:grid-cols-3 ${className}`}>
       <div className="lg:col-span-2">
         <Card>
-          <CardHeader className="flex items-center justify-between">
-            <button onClick={prevMonth} className="p-1 hover:bg-gray-100 rounded-full">
-              <ChevronLeft size={20} />
-            </button>
-            <h2 className="text-lg font-semibold text-gray-900">
-              {MONTHS[month]} {year}
-            </h2>
-            <button onClick={nextMonth} className="p-1 hover:bg-gray-100 rounded-full">
-              <ChevronRight size={20} />
-            </button>
-          </CardHeader>
-          <CardBody className="p-4">
-            {/* Day headers */}
-            <div className="grid grid-cols-7 mb-2">
-              {DAYS.map((d) => (
-                <div key={d} className="text-center text-xs font-semibold text-gray-500 py-1">
-                  {d}
-                </div>
-              ))}
+          <CardHeader className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => step(-1)}
+                className="rounded-full p-1 hover:bg-gray-100"
+                aria-label="Previous"
+              >
+                <ChevronLeft size={20} />
+              </button>
+              <button
+                type="button"
+                onClick={() => step(1)}
+                className="rounded-full p-1 hover:bg-gray-100"
+                aria-label="Next"
+              >
+                <ChevronRight size={20} />
+              </button>
+              <h2 className="text-lg font-semibold text-gray-900">{title}</h2>
             </div>
-            {/* Date cells */}
-            <div className="grid grid-cols-7 gap-1">
-              {cells.map((day, i) => {
-                if (!day) return <div key={`empty-${i}`} />;
-                const isToday =
-                  day === today.getDate() &&
-                  month === today.getMonth() &&
-                  year === today.getFullYear();
-                const isSelected = selectedDate === day;
-                const hasMeet = hasMeeting(day);
-                const hasAvail = hasSlot(day);
 
-                return (
+            <div className="flex items-center gap-2">
+              <Button size="sm" variant="outline" onClick={goToday}>
+                Today
+              </Button>
+              <div className="flex rounded-md border border-gray-300 p-0.5">
+                {VIEWS.map((item) => (
                   <button
-                    key={day}
-                    onClick={() => setSelectedDate(day)}
-                    className={`relative flex flex-col items-center justify-start p-1 rounded-lg min-h-[52px] text-sm font-medium transition-all
-                      ${isSelected ? 'bg-primary-600 text-white' : isToday ? 'bg-primary-50 text-primary-700 font-bold' : 'hover:bg-gray-50 text-gray-700'}
-                    `}
+                    key={item.value}
+                    type="button"
+                    onClick={() => setView(item.value)}
+                    className={`rounded px-2 py-1 text-xs font-medium transition ${
+                      view === item.value
+                        ? 'bg-primary-600 text-white'
+                        : 'text-gray-600 hover:bg-gray-100'
+                    }`}
                   >
-                    <span>{day}</span>
-                    <div className="flex gap-0.5 mt-1">
-                      {hasMeet && (
-                        <span className={`w-1.5 h-1.5 rounded-full ${isSelected ? 'bg-white' : 'bg-primary-500'}`} />
-                      )}
-                      {hasAvail && (
-                        <span className={`w-1.5 h-1.5 rounded-full ${isSelected ? 'bg-yellow-200' : 'bg-yellow-400'}`} />
-                      )}
-                    </div>
+                    {item.label}
                   </button>
-                );
-              })}
+                ))}
+              </div>
             </div>
-            {/* Legend */}
-            <div className="flex gap-4 mt-4 pt-4 border-t border-gray-100">
-              <div className="flex items-center gap-1.5 text-xs text-gray-500">
-                <span className="w-2.5 h-2.5 rounded-full bg-primary-500 inline-block" />
-                Meeting
+          </CardHeader>
+
+          <CardBody className="p-4">
+            {view === 'month' && (
+              <>
+                <div className="mb-2 grid grid-cols-7">
+                  {DAYS.map((day) => (
+                    <div
+                      key={day}
+                      className="py-1 text-center text-xs font-semibold text-gray-500"
+                    >
+                      {day}
+                    </div>
+                  ))}
+                </div>
+                <div className="grid grid-cols-7 gap-1">
+                  {monthDays.map((day) => {
+                    const key = meetingDateKey(day);
+                    const dayMeetings = meetingsByDay.get(key) || [];
+                    const inMonth = isSameMonth(day, cursor);
+                    const selected = key === selectedDate;
+
+                    return (
+                      <div
+                        key={key}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => setSelectedDate(key)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter' || event.key === ' ') {
+                            event.preventDefault();
+                            setSelectedDate(key);
+                          }
+                        }}
+                        className={`flex min-h-[84px] cursor-pointer flex-col rounded-lg border p-1 text-left transition ${
+                          selected
+                            ? 'border-primary-500 bg-primary-50'
+                            : 'border-transparent hover:border-gray-200 hover:bg-gray-50'
+                        } ${inMonth ? 'text-gray-700' : 'text-gray-300'}`}
+                      >
+                        <span
+                          className={`mb-1 flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold ${
+                            isToday(day)
+                              ? 'bg-primary-600 text-white'
+                              : selected
+                                ? 'bg-primary-100 text-primary-700'
+                                : ''
+                          }`}
+                        >
+                          {format(day, 'd')}
+                        </span>
+                        <div className="space-y-0.5">
+                          {dayMeetings.slice(0, 2).map((meeting) => (
+                            <MeetingChip
+                              key={meeting.id}
+                              meeting={meeting}
+                              onClick={onSelectMeeting}
+                            />
+                          ))}
+                          {dayMeetings.length > 2 && (
+                            <p className="px-1 text-[10px] text-gray-500">
+                              +{dayMeetings.length - 2} more
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+
+            {view === 'week' && (
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-7">
+                {weekDays.map((day) => {
+                  const key = meetingDateKey(day);
+                  const dayMeetings = meetingsByDay.get(key) || [];
+                  const selected = key === selectedDate;
+
+                  return (
+                    <div
+                      key={key}
+                      className={`min-h-[180px] rounded-lg border p-2 ${
+                        selected ? 'border-primary-400 bg-primary-50' : 'border-gray-200'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setSelectedDate(key)}
+                        className="mb-2 w-full text-left"
+                      >
+                        <p className="text-[11px] font-semibold uppercase text-gray-500">
+                          {format(day, 'EEE')}
+                        </p>
+                        <p
+                          className={`text-sm font-semibold ${
+                            isToday(day) ? 'text-primary-600' : 'text-gray-900'
+                          }`}
+                        >
+                          {format(day, 'MMM d')}
+                        </p>
+                      </button>
+                      <div className="space-y-1">
+                        {dayMeetings.map((meeting) => (
+                          <MeetingChip
+                            key={meeting.id}
+                            meeting={meeting}
+                            onClick={onSelectMeeting}
+                          />
+                        ))}
+                        {dayMeetings.length === 0 && (
+                          <p className="text-[11px] text-gray-400">No meetings</p>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
-              <div className="flex items-center gap-1.5 text-xs text-gray-500">
-                <span className="w-2.5 h-2.5 rounded-full bg-yellow-400 inline-block" />
-                Available Slot
+            )}
+
+            {view === 'day' && (
+              <div className="space-y-2">
+                {(meetingsByDay.get(meetingDateKey(cursor)) || []).length === 0 ? (
+                  <div className="py-16 text-center">
+                    <Calendar size={32} className="mx-auto mb-3 text-gray-300" />
+                    <p className="text-sm text-gray-500">No meetings on this day.</p>
+                    <Button
+                      size="sm"
+                      className="mt-3"
+                      leftIcon={<Plus size={14} />}
+                      onClick={() => onCreate?.(meetingDateKey(cursor))}
+                    >
+                      Schedule a meeting
+                    </Button>
+                  </div>
+                ) : (
+                  (meetingsByDay.get(meetingDateKey(cursor)) || []).map((meeting) => {
+                    const state = meetingVisualState(meeting);
+                    const counterpart = counterpartFor(meeting, currentUser?.id);
+
+                    return (
+                      <button
+                        key={meeting.id}
+                        type="button"
+                        onClick={() => onSelectMeeting?.(meeting)}
+                        className={`flex w-full items-start gap-3 rounded-lg border p-3 text-left transition hover:opacity-90 ${state.chip}`}
+                      >
+                        <div className="w-20 flex-shrink-0 text-xs font-semibold">
+                          {formatViewerTime(meeting.startsAt)}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-semibold">{meeting.title}</p>
+                          <p className="mt-0.5 text-xs opacity-80">
+                            {formatViewerTime(meeting.startsAt)} –{' '}
+                            {formatViewerTime(meeting.endsAt)}
+                          </p>
+                          {counterpart && (
+                            <p className="mt-0.5 text-xs opacity-80">
+                              With {counterpart.name}
+                            </p>
+                          )}
+                        </div>
+                        <Badge variant={state.variant} size="sm">
+                          {state.label}
+                        </Badge>
+                      </button>
+                    );
+                  })
+                )}
               </div>
+            )}
+
+            <div className="mt-4 flex flex-wrap gap-4 border-t border-gray-100 pt-4 text-xs text-gray-500">
+              {[
+                ['Scheduled', 'bg-primary-500'],
+                ['Pending', 'bg-warning-500'],
+                ['Accepted', 'bg-success-500'],
+                ['Declined', 'bg-error-500'],
+                ['Completed', 'bg-secondary-500'],
+                ['Cancelled', 'bg-gray-400'],
+              ].map(([label, color]) => (
+                <span key={label} className="flex items-center gap-1.5">
+                  <span className={`inline-block h-2.5 w-2.5 rounded-full ${color}`} />
+                  {label}
+                </span>
+              ))}
             </div>
           </CardBody>
         </Card>
       </div>
 
-      {/* Side panel */}
       <div className="space-y-4">
-        {selectedDate ? (
-          <>
-            <Card>
-              <CardHeader className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Calendar size={16} className="text-primary-600" />
-                  <span className="font-semibold text-gray-900">
-                    {MONTHS[month]} {selectedDate}, {year}
-                  </span>
-                </div>
-                <div className="flex gap-2">
-                  <Button size="sm" variant="outline" onClick={() => setShowAddSlot((p) => !p)}>
-                    <Plus size={14} className="mr-1" /> Slot
-                  </Button>
-                  <Button size="sm" onClick={() => setShowSchedule((p) => !p)}>
-                    <Plus size={14} className="mr-1" /> Meeting
-                  </Button>
-                </div>
-              </CardHeader>
+        <Card>
+          <CardHeader className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Calendar size={16} className="text-primary-600" />
+              <span className="font-semibold text-gray-900">
+                {format(selectedDateObj, 'EEEE, MMM d')}
+              </span>
+            </div>
+            <Button
+              size="sm"
+              leftIcon={<Plus size={14} />}
+              onClick={() => onCreate?.(selectedDate)}
+            >
+              New
+            </Button>
+          </CardHeader>
+          <CardBody className="space-y-3">
+            {selectedMeetings.length === 0 ? (
+              <div className="py-8 text-center">
+                <Clock size={28} className="mx-auto mb-2 text-gray-300" />
+                <p className="text-sm text-gray-500">No meetings on this day.</p>
+                <p className="mt-1 text-xs text-gray-400">
+                  Use “New” to schedule one for this date.
+                </p>
+              </div>
+            ) : (
+              selectedMeetings.map((meeting) => {
+                const state = meetingVisualState(meeting);
+                const counterpart = counterpartFor(meeting, currentUser?.id);
 
-              {/* Add slot form */}
-              {showAddSlot && (
-                <div className="px-4 pb-4 border-b border-gray-100 space-y-3">
-                  <p className="text-xs font-semibold text-gray-500 uppercase">Add Availability Slot</p>
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="text-xs text-gray-500">Start</label>
-                      <input type="time" className="w-full border border-gray-300 rounded-md px-2 py-1 text-sm"
-                        value={newSlot.startTime} onChange={(e) => setNewSlot((p) => ({ ...p, startTime: e.target.value }))} />
+                return (
+                  <button
+                    key={meeting.id}
+                    type="button"
+                    onClick={() => onSelectMeeting?.(meeting)}
+                    className="w-full rounded-lg border border-gray-200 p-3 text-left transition hover:border-primary-300 hover:bg-primary-50/40"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="text-sm font-semibold text-gray-900">{meeting.title}</p>
+                      <Badge variant={state.variant} size="sm">
+                        {state.label}
+                      </Badge>
                     </div>
-                    <div>
-                      <label className="text-xs text-gray-500">End</label>
-                      <input type="time" className="w-full border border-gray-300 rounded-md px-2 py-1 text-sm"
-                        value={newSlot.endTime} onChange={(e) => setNewSlot((p) => ({ ...p, endTime: e.target.value }))} />
+                    <div className="mt-1 flex items-center gap-1 text-xs text-gray-500">
+                      <Clock size={12} />
+                      {formatViewerTime(meeting.startsAt)} –{' '}
+                      {formatViewerTime(meeting.endsAt)}
                     </div>
-                  </div>
-                  <div className="flex gap-2">
-                    <Button size="sm" onClick={handleAddSlot}>Save Slot</Button>
-                    <Button size="sm" variant="outline" onClick={() => setShowAddSlot(false)}>Cancel</Button>
-                  </div>
-                </div>
-              )}
-
-              {/* Schedule meeting form */}
-              {showSchedule && (
-                <div className="px-4 pb-4 border-b border-gray-100 space-y-3">
-                  <p className="text-xs font-semibold text-gray-500 uppercase">Schedule Meeting</p>
-                  <input className="w-full border border-gray-300 rounded-md px-3 py-1.5 text-sm"
-                    placeholder="Meeting title" value={scheduleForm.title}
-                    onChange={(e) => setScheduleForm((p) => ({ ...p, title: e.target.value }))} />
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="text-xs text-gray-500">Start</label>
-                      <input type="time" className="w-full border border-gray-300 rounded-md px-2 py-1 text-sm"
-                        value={scheduleForm.startTime} onChange={(e) => setScheduleForm((p) => ({ ...p, startTime: e.target.value }))} />
+                    <div className="mt-1.5 flex items-center gap-2">
+                      {counterpart ? (
+                        <>
+                          <Avatar
+                            src={counterpart.avatarUrl}
+                            alt={counterpart.name || 'Participant'}
+                            size="xs"
+                          />
+                          <span className="text-xs text-gray-600">{counterpart.name}</span>
+                        </>
+                      ) : (
+                        <span className="flex items-center gap-1 text-xs text-gray-500">
+                          <Users size={12} /> {meeting.participantCount} participants
+                        </span>
+                      )}
                     </div>
-                    <div>
-                      <label className="text-xs text-gray-500">End</label>
-                      <input type="time" className="w-full border border-gray-300 rounded-md px-2 py-1 text-sm"
-                        value={scheduleForm.endTime} onChange={(e) => setScheduleForm((p) => ({ ...p, endTime: e.target.value }))} />
-                    </div>
-                  </div>
-                  <textarea className="w-full border border-gray-300 rounded-md px-3 py-1.5 text-sm" rows={2}
-                    placeholder="Notes (optional)" value={scheduleForm.notes}
-                    onChange={(e) => setScheduleForm((p) => ({ ...p, notes: e.target.value }))} />
-                  <div className="flex gap-2">
-                    <Button size="sm" onClick={handleSchedule}>Send Request</Button>
-                    <Button size="sm" variant="outline" onClick={() => setShowSchedule(false)}>Cancel</Button>
-                  </div>
-                </div>
-              )}
-
-              <CardBody className="space-y-3">
-                {/* Available slots */}
-                {selectedSlots.length > 0 && (
-                  <div>
-                    <p className="text-xs font-semibold text-gray-500 uppercase mb-2">Available Slots</p>
-                    {selectedSlots.map((slot) => (
-                      <div key={slot.id} className="flex items-center justify-between p-2 bg-yellow-50 border border-yellow-200 rounded-md mb-1">
-                        <div className="flex items-center gap-2">
-                          <Clock size={14} className="text-yellow-600" />
-                          <span className="text-sm">{slot.startTime} – {slot.endTime}</span>
-                        </div>
-                        <Badge variant={slot.isBooked ? 'error' : 'success'} size="sm">
-                          {slot.isBooked ? 'Booked' : 'Open'}
-                        </Badge>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {/* Meetings */}
-                {selectedMeetings.length > 0 ? (
-                  <div>
-                    <p className="text-xs font-semibold text-gray-500 uppercase mb-2">Meetings</p>
-                    {selectedMeetings.map((m) => (
-                      <div key={m.id} className="p-3 border border-gray-200 rounded-lg space-y-2">
-                        <div className="flex items-start justify-between">
-                          <p className="text-sm font-semibold text-gray-900">{m.title}</p>
-                          <Badge variant={statusVariant[m.status]} size="sm">
-                            {statusLabel[m.status]}
-                          </Badge>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <Avatar src={m.requesterAvatar} alt={m.requesterName} size="xs" />
-                          <span className="text-xs text-gray-600">{m.requesterName}</span>
-                        </div>
-                        <div className="flex items-center gap-1 text-xs text-gray-500">
-                          <Clock size={12} />
-                          {m.startTime} – {m.endTime}
-                        </div>
-                        {m.notes && <p className="text-xs text-gray-500 italic">{m.notes}</p>}
-                        {m.status === 'pending' && (
-                          <div className="flex gap-2 pt-1">
-                            <Button size="sm" variant="success" onClick={() => onAccept?.(m.id)}>
-                              <Check size={14} className="mr-1" /> Accept
-                            </Button>
-                            <Button size="sm" variant="error" onClick={() => onDecline?.(m.id)}>
-                              <X size={14} className="mr-1" /> Decline
-                            </Button>
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-sm text-gray-400 text-center py-4">No meetings on this day</p>
-                )}
-              </CardBody>
-            </Card>
-          </>
-        ) : (
-          <Card>
-            <CardBody className="text-center py-10">
-              <Calendar size={36} className="mx-auto text-gray-300 mb-3" />
-              <p className="text-gray-500 text-sm">Select a date to view meetings and availability</p>
-            </CardBody>
-          </Card>
-        )}
+                  </button>
+                );
+              })
+            )}
+          </CardBody>
+        </Card>
       </div>
     </div>
   );
