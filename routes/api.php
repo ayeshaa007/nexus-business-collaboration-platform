@@ -13,6 +13,10 @@ use App\Http\Controllers\Api\V1\DocumentActivityController;
 use App\Http\Controllers\Api\V1\DocumentController;
 use App\Http\Controllers\Api\V1\DocumentShareController;
 use App\Http\Controllers\Api\V1\HealthController;
+use App\Http\Controllers\Api\V1\MeetingActivityController;
+use App\Http\Controllers\Api\V1\MeetingController;
+use App\Http\Controllers\Api\V1\MeetingInvitationController;
+use App\Http\Controllers\Api\V1\MeetingParticipantController;
 use App\Http\Controllers\Api\V1\MessageController;
 use App\Http\Controllers\Api\V1\NotificationController;
 use App\Http\Controllers\Api\V1\ProfileController;
@@ -107,6 +111,27 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
             ->name('deals.documents.store');
         Route::delete('deals/{deal:public_id}/documents/{document:public_id}', [DealDocumentController::class, 'destroy'])
             ->name('deals.documents.destroy');
+
+        Route::get('meetings', [MeetingController::class, 'index'])->name('meetings.index');
+        Route::post('meetings', [MeetingController::class, 'store'])->name('meetings.store');
+        Route::get('meetings/{meeting:public_id}', [MeetingController::class, 'show'])->name('meetings.show');
+        Route::patch('meetings/{meeting:public_id}', [MeetingController::class, 'update'])->name('meetings.update');
+        Route::patch('meetings/{meeting:public_id}/cancel', [MeetingController::class, 'cancel'])
+            ->name('meetings.cancel');
+        Route::patch('meetings/{meeting:public_id}/complete', [MeetingController::class, 'complete'])
+            ->name('meetings.complete');
+        Route::get('meetings/{meeting:public_id}/participants', [MeetingParticipantController::class, 'index'])
+            ->name('meetings.participants.index');
+        Route::post('meetings/{meeting:public_id}/participants', [MeetingParticipantController::class, 'store'])
+            ->name('meetings.participants.store');
+        Route::delete('meetings/{meeting:public_id}/participants/{user:public_id}', [MeetingParticipantController::class, 'destroy'])
+            ->name('meetings.participants.destroy');
+        Route::get('meetings/{meeting:public_id}/activity', [MeetingActivityController::class, 'index'])
+            ->name('meetings.activity.index');
+        Route::get('meeting-invitations', [MeetingInvitationController::class, 'index'])
+            ->name('meeting-invitations.index');
+        Route::patch('meetings/{meeting:public_id}/invitation', [MeetingInvitationController::class, 'respond'])
+            ->name('meetings.invitation.respond');
     });
 
     // Entrepreneurs browse investors; investors browse entrepreneurs.

@@ -106,6 +106,28 @@ class User extends Authenticatable
         return $this->hasMany(DocumentActivityLog::class, 'actor_id');
     }
 
+    public function organizedMeetings(): HasMany
+    {
+        return $this->hasMany(Meeting::class, 'organizer_id');
+    }
+
+    public function meetingInvitations(): HasMany
+    {
+        return $this->hasMany(MeetingParticipant::class);
+    }
+
+    public function meetings(): BelongsToMany
+    {
+        return $this->belongsToMany(Meeting::class, 'meeting_participants')
+            ->withPivot('invitation_status', 'responded_at')
+            ->withTimestamps();
+    }
+
+    public function meetingActivities(): HasMany
+    {
+        return $this->hasMany(MeetingActivity::class, 'actor_id');
+    }
+
     public function conversationParticipants(): HasMany
     {
         return $this->hasMany(ConversationParticipant::class);
