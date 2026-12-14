@@ -8,6 +8,7 @@ use App\Models\Meeting;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Route;
 use Tests\TestCase;
 
 class MeetingRateLimitTest extends TestCase
@@ -116,6 +117,28 @@ class MeetingRateLimitTest extends TestCase
         // The general endpoint stays throttled.
         $this->actingAs($organizer)
             ->getJson('/api/v1/profile')
+            ->assertStatus(429);
+    }
+
+    public function test_meeting_room_route_without_a_dedicated_limiter_keeps_the_general_api_cap(): void
+    {
+        // Simulate a future meeting-room route that forgets a dedicated
+        // throttle. It must fall back to the standard 60/minute API limiter,
+        // not inherit the signalling/presence exemption.
+        Route::middleware(['api', 'auth:sanctum'])
+            ->get('api/v1/meeting-rooms/test-only/no-dedicated-limiter', fn () => response()->json(['ok' => true]))
+            ->name('api.v1.meeting-rooms.test-only.no-dedicated-limiter');
+
+        $user = User::factory()->entrepreneur()->create();
+
+        for ($i = 1; $i <= 60; $i++) {
+            $this->actingAs($user)
+                ->getJson('/api/v1/meeting-rooms/test-only/no-dedicated-limiter')
+                ->assertOk();
+        }
+
+        $this->actingAs($user)
+            ->getJson('/api/v1/meeting-rooms/test-only/no-dedicated-limiter')
             ->assertStatus(429);
     }
 

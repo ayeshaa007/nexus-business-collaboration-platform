@@ -27,9 +27,10 @@ class AppServiceProvider extends ServiceProvider
     {
         RateLimiter::for('api', function (Request $request): Limit {
             // Meeting-room signalling and presence endpoints use their own,
-            // higher limits below. Returning `none` here prevents the general
-            // API cap from stacking on top of those dedicated limiters.
-            if ($this->isMeetingRoomRequest($request)) {
+            // higher limits below. Return `none` only when the route actually
+            // carries one of those dedicated throttles, so future routes that
+            // lack one keep the general API cap.
+            if ($this->hasDedicatedMeetingLimiter($request)) {
                 return Limit::none();
             }
 
@@ -66,14 +67,16 @@ class AppServiceProvider extends ServiceProvider
     }
 
     /**
-     * Determine whether the request targets the dedicated meeting-room
-     * signalling/presence routes, which have their own rate limiters.
+     * Determine whether the route carries one of the dedicated meeting-room
+     * throttles. The general API limiter must be skipped only for these
+     * endpoints; any other route keeps the standard 60/minute cap.
      */
-    private function isMeetingRoomRequest(Request $request): bool
+    private function hasDedicatedMeetingLimiter(Request $request): bool
     {
-        $name = $request->route()?->getName();
+        $middleware = $request->route()?->middleware() ?? [];
 
-        return is_string($name) && str_starts_with($name, 'api.v1.meeting-rooms.');
+        return in_array('throttle:signalling', $middleware, true)
+            || in_array('throttle:presence', $middleware, true);
     }
 
     /**
