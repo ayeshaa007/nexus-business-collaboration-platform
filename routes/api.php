@@ -141,17 +141,21 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
 
         Route::prefix('meeting-rooms/{room:public_id}')
             ->name('meeting-rooms.')
-            ->middleware('throttle:240,1')
             ->group(function (): void {
                 Route::post('heartbeat', [MeetingRoomSessionController::class, 'heartbeat'])
+                    ->middleware('throttle:presence')
                     ->name('heartbeat');
                 Route::post('leave', [MeetingRoomSessionController::class, 'leave'])
+                    ->middleware('throttle:presence')
                     ->name('leave');
                 Route::post('end', [MeetingRoomSessionController::class, 'end'])
+                    ->middleware('throttle:presence')
                     ->name('end');
                 Route::get('signals', [MeetingRoomSessionController::class, 'signals'])
+                    ->middleware('throttle:signalling')
                     ->name('signals.index');
                 Route::post('signals', [MeetingRoomSessionController::class, 'storeSignal'])
+                    ->middleware('throttle:signalling')
                     ->name('signals.store');
             });
         Route::get('meeting-invitations', [MeetingInvitationController::class, 'index'])

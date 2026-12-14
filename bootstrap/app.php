@@ -93,7 +93,7 @@ return Application::configure(basePath: dirname(__DIR__))
 
             return ApiResponse::error('Too many requests.', 429, [], [
                 'retry_after' => $exception->getHeaders()['Retry-After'] ?? null,
-            ]);
+            ])->withHeaders($exception->getHeaders());
         });
 
         $exceptions->render(function (HttpExceptionInterface $exception, Request $request) {
