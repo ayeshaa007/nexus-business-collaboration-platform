@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\V1\ConversationController;
 use App\Http\Controllers\Api\V1\DealActivityController;
 use App\Http\Controllers\Api\V1\DealController;
 use App\Http\Controllers\Api\V1\DealDocumentController;
+use App\Http\Controllers\Api\V1\DealEscrowController;
 use App\Http\Controllers\Api\V1\DirectoryController;
 use App\Http\Controllers\Api\V1\DocumentActivityController;
 use App\Http\Controllers\Api\V1\DocumentController;
@@ -21,6 +22,7 @@ use App\Http\Controllers\Api\V1\MessageController;
 use App\Http\Controllers\Api\V1\NotificationController;
 use App\Http\Controllers\Api\V1\ProfileController;
 use App\Http\Controllers\Api\V1\UserController;
+use App\Http\Controllers\Api\V1\WalletController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->name('api.v1.')->group(function (): void {
@@ -132,6 +134,32 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
             ->name('meeting-invitations.index');
         Route::patch('meetings/{meeting:public_id}/invitation', [MeetingInvitationController::class, 'respond'])
             ->name('meetings.invitation.respond');
+
+        Route::get('wallet', [WalletController::class, 'show'])->name('wallet.show');
+        Route::get('wallet/transactions', [WalletController::class, 'transactions'])
+            ->name('wallet.transactions.index');
+        Route::post('wallet/deposits', [WalletController::class, 'deposit'])
+            ->name('wallet.deposits.store');
+        Route::post('wallet/withdrawals', [WalletController::class, 'withdraw'])
+            ->name('wallet.withdrawals.store');
+
+        Route::get('escrows', [DealEscrowController::class, 'index'])->name('escrows.index');
+        Route::get('escrows/{escrow:public_id}', [DealEscrowController::class, 'show'])
+            ->name('escrows.show');
+        Route::get('escrows/{escrow:public_id}/activity', [DealEscrowController::class, 'activity'])
+            ->name('escrows.activity.index');
+        Route::post('escrows/{escrow:public_id}/fund', [DealEscrowController::class, 'fund'])
+            ->name('escrows.fund');
+        Route::post('escrows/{escrow:public_id}/request-release', [DealEscrowController::class, 'requestRelease'])
+            ->name('escrows.request-release');
+        Route::post('escrows/{escrow:public_id}/release', [DealEscrowController::class, 'release'])
+            ->name('escrows.release');
+        Route::post('escrows/{escrow:public_id}/refund', [DealEscrowController::class, 'refund'])
+            ->name('escrows.refund');
+        Route::post('escrows/{escrow:public_id}/cancel', [DealEscrowController::class, 'cancel'])
+            ->name('escrows.cancel');
+        Route::post('deals/{deal:public_id}/escrow', [DealEscrowController::class, 'store'])
+            ->name('deals.escrow.store');
     });
 
     // Entrepreneurs browse investors; investors browse entrepreneurs.
