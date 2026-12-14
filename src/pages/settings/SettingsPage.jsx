@@ -5,6 +5,7 @@ import { Input } from '../../components/ui/Input';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { Avatar } from '../../components/ui/Avatar';
+import { DemoNotice } from '../../components/security/DemoNotice';
 import { useAuth } from '../../context/AuthContext';
 
 export const SettingsPage = () => {
@@ -148,6 +149,11 @@ export const SettingsPage = () => {
               <h2 className="text-lg font-medium text-gray-900">Security Settings</h2>
             </CardHeader>
             <CardBody className="space-y-6">
+              <DemoNotice>
+                Two-factor authentication and password changes are not implemented in this build.
+                These controls are previews only and do not change your account.
+              </DemoNotice>
+
               <div>
                 <h3 className="text-sm font-medium text-gray-900 mb-4">
                   Two-Factor Authentication
@@ -157,20 +163,20 @@ export const SettingsPage = () => {
                     <p className="text-sm text-gray-600">
                       Add an extra layer of security to your account
                     </p>
-                    <Badge variant="error" className="mt-1">Not Enabled</Badge>
+                    <Badge variant="gray" className="mt-1">Not functional</Badge>
                   </div>
-                  <Button variant="outline">Enable</Button>
+                  <Button variant="outline" disabled>Enable</Button>
                 </div>
               </div>
 
               <div className="pt-6 border-t border-gray-200">
                 <h3 className="text-sm font-medium text-gray-900 mb-4">Change Password</h3>
                 <div className="space-y-4">
-                  <Input label="Current Password" type="password" />
-                  <Input label="New Password" type="password" />
-                  <Input label="Confirm New Password" type="password" />
+                  <Input label="Current Password" type="password" disabled />
+                  <Input label="New Password" type="password" disabled />
+                  <Input label="Confirm New Password" type="password" disabled />
                   <div className="flex justify-end">
-                    <Button>Update Password</Button>
+                    <Button disabled>Update Password</Button>
                   </div>
                 </div>
               </div>

@@ -2,11 +2,12 @@ const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8000').r
 const API_PREFIX = '/api/v1';
 
 export class ApiError extends Error {
-  constructor(message, status = 0, errors = {}) {
+  constructor(message, status = 0, errors = {}, retryAfter = null) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.errors = errors;
+    this.retryAfter = retryAfter;
   }
 }
 
@@ -106,6 +107,7 @@ async function request(path, { method = 'GET', body, retryOnCsrfFailure = true, 
       json?.message || `Request failed with status ${response.status}.`,
       response.status,
       json?.errors || {},
+      json?.meta?.retry_after ?? response.headers.get('Retry-After') ?? null,
     );
   }
 

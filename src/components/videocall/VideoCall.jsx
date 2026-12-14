@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { meetingRoomsApi } from '../../api/meetings';
 import { normalizeMeetingRoomParticipant, normalizeMeetingSignal } from '../../utils/apiModels';
+import { computeRetryDelayMs } from '../../utils/rateLimit';
 import {
   connectionLabel,
   formatCallDuration,
@@ -25,6 +26,9 @@ import {
   participantInitials,
   shouldInitiateConnection,
 } from '../../utils/videoCall';
+
+const SIGNAL_POLL_INTERVAL_MS = 1000;
+const HEARTBEAT_INTERVAL_MS = 4000;
 
 const IconButton = ({ onClick, active, danger, disabled, title, children, label }) => (
   <button
@@ -185,6 +189,7 @@ export const VideoCall = ({
   });
   const [connectionState, setConnectionState] = useState('connecting');
   const [error, setError] = useState('');
+  const [syncNotice, setSyncNotice] = useState('');
   const [participantsOpen, setParticipantsOpen] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [confirmAction, setConfirmAction] = useState(null);
@@ -201,6 +206,8 @@ export const VideoCall = ({
   const stoppedRef = useRef(false);
   const signalTimerRef = useRef(null);
   const heartbeatTimerRef = useRef(null);
+  const signalBackoffRef = useRef(0);
+  const heartbeatBackoffRef = useRef(0);
   const durationTimerRef = useRef(null);
   const remoteVideosRef = useRef(new Map());
   const screenStreamRef = useRef(null);
@@ -672,6 +679,8 @@ export const VideoCall = ({
     const pollSignals = async () => {
       if (stoppedRef.current) return;
 
+      let nextDelay = SIGNAL_POLL_INTERVAL_MS;
+
       try {
         const response = await meetingRoomsApi.signals(
           room.id,
@@ -685,6 +694,8 @@ export const VideoCall = ({
         cursorRef.current = response?.cursor ?? cursorRef.current;
         setConnectionState('connected');
         setError('');
+        signalBackoffRef.current = 0;
+        setSyncNotice('');
 
         for (const signal of signals) {
           if (stoppedRef.current) break;
@@ -697,15 +708,29 @@ export const VideoCall = ({
         }
 
         setConnectionState('reconnecting');
+
+        if (pollError.status === 429) {
+          // Honour the server's Retry-After value, then back off further if
+          // throttling persists instead of silently retrying every second.
+          signalBackoffRef.current += 1;
+          nextDelay =
+            computeRetryDelayMs(pollError, signalBackoffRef.current) ??
+            SIGNAL_POLL_INTERVAL_MS;
+          setSyncNotice('Live call updates are temporarily rate-limited. Retrying automatically…');
+        } else {
+          signalBackoffRef.current = 0;
+        }
       } finally {
         if (!stoppedRef.current) {
-          signalTimerRef.current = window.setTimeout(pollSignals, 1000);
+          signalTimerRef.current = window.setTimeout(pollSignals, nextDelay);
         }
       }
     };
 
     const heartbeat = async () => {
       if (stoppedRef.current) return;
+
+      let nextDelay = HEARTBEAT_INTERVAL_MS;
 
       try {
         const response = await meetingRoomsApi.heartbeat(room.id, session.token);
@@ -717,6 +742,7 @@ export const VideoCall = ({
 
         applyPresence(response?.participants || []);
         setConnectionState('connected');
+        heartbeatBackoffRef.current = 0;
       } catch (heartbeatError) {
         if ([401, 403, 409].includes(heartbeatError.status)) {
           notifyEnded(meetingRoomErrorMessage(heartbeatError));
@@ -724,9 +750,19 @@ export const VideoCall = ({
         }
 
         setConnectionState('reconnecting');
+
+        if (heartbeatError.status === 429) {
+          heartbeatBackoffRef.current += 1;
+          nextDelay =
+            computeRetryDelayMs(heartbeatError, heartbeatBackoffRef.current) ??
+            HEARTBEAT_INTERVAL_MS;
+          setSyncNotice('Presence updates are temporarily rate-limited. Retrying automatically…');
+        } else {
+          heartbeatBackoffRef.current = 0;
+        }
       } finally {
         if (!stoppedRef.current) {
-          heartbeatTimerRef.current = window.setTimeout(heartbeat, 4000);
+          heartbeatTimerRef.current = window.setTimeout(heartbeat, nextDelay);
         }
       }
     };
@@ -1012,6 +1048,13 @@ export const VideoCall = ({
           >
             {mediaBusy ? 'Starting…' : 'Enable camera & mic'}
           </button>
+        </div>
+      )}
+
+      {syncNotice && (
+        <div className="flex items-start gap-2 border-b border-amber-500/30 bg-amber-500/10 px-5 py-2 text-xs text-amber-100">
+          <AlertCircle size={14} className="mt-0.5 flex-shrink-0" />
+          <span>{syncNotice}</span>
         </div>
       )}
 
