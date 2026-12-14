@@ -13,6 +13,10 @@ enum MeetingActivityAction: string
     case DetailsUpdated = 'details_updated';
     case Cancelled = 'cancelled';
     case Completed = 'completed';
+    case RoomStarted = 'room_started';
+    case RoomJoined = 'room_joined';
+    case RoomLeft = 'room_left';
+    case RoomEnded = 'room_ended';
 
     public function label(): string
     {
@@ -26,6 +30,10 @@ enum MeetingActivityAction: string
             self::DetailsUpdated => 'Meeting details updated',
             self::Cancelled => 'Meeting cancelled',
             self::Completed => 'Meeting completed',
+            self::RoomStarted => 'Meeting room started',
+            self::RoomJoined => 'Participant joined the room',
+            self::RoomLeft => 'Participant left the room',
+            self::RoomEnded => 'Meeting room ended',
         };
     }
 }

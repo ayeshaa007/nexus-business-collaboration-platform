@@ -23,6 +23,7 @@ class MeetingService
     public function __construct(
         private readonly MeetingActivityService $activity,
         private readonly MeetingNotificationService $notifications,
+        private readonly MeetingRoomService $rooms,
     ) {}
 
     /**
@@ -247,6 +248,8 @@ class MeetingService
                 $this->notifications->cancelled($locked, $recipient, $actor);
             });
 
+            $this->rooms->forceEnd($locked, $actor, 'meeting_cancelled');
+
             return $locked;
         });
     }
@@ -274,6 +277,8 @@ class MeetingService
             $this->notifyParticipants($locked, $actor, function (User $recipient) use ($locked, $actor): void {
                 $this->notifications->completed($locked, $recipient, $actor);
             });
+
+            $this->rooms->forceEnd($locked, $actor, 'meeting_completed');
 
             return $locked;
         });

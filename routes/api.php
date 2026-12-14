@@ -18,6 +18,8 @@ use App\Http\Controllers\Api\V1\MeetingActivityController;
 use App\Http\Controllers\Api\V1\MeetingController;
 use App\Http\Controllers\Api\V1\MeetingInvitationController;
 use App\Http\Controllers\Api\V1\MeetingParticipantController;
+use App\Http\Controllers\Api\V1\MeetingRoomController;
+use App\Http\Controllers\Api\V1\MeetingRoomSessionController;
 use App\Http\Controllers\Api\V1\MessageController;
 use App\Http\Controllers\Api\V1\NotificationController;
 use App\Http\Controllers\Api\V1\ProfileController;
@@ -130,6 +132,28 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
             ->name('meetings.participants.destroy');
         Route::get('meetings/{meeting:public_id}/activity', [MeetingActivityController::class, 'index'])
             ->name('meetings.activity.index');
+        Route::get('meetings/{meeting:public_id}/room', [MeetingRoomController::class, 'show'])
+            ->name('meetings.room.show');
+        Route::post('meetings/{meeting:public_id}/room/start', [MeetingRoomController::class, 'start'])
+            ->name('meetings.room.start');
+        Route::post('meetings/{meeting:public_id}/room/join', [MeetingRoomController::class, 'join'])
+            ->name('meetings.room.join');
+
+        Route::prefix('meeting-rooms/{room:public_id}')
+            ->name('meeting-rooms.')
+            ->middleware('throttle:240,1')
+            ->group(function (): void {
+                Route::post('heartbeat', [MeetingRoomSessionController::class, 'heartbeat'])
+                    ->name('heartbeat');
+                Route::post('leave', [MeetingRoomSessionController::class, 'leave'])
+                    ->name('leave');
+                Route::post('end', [MeetingRoomSessionController::class, 'end'])
+                    ->name('end');
+                Route::get('signals', [MeetingRoomSessionController::class, 'signals'])
+                    ->name('signals.index');
+                Route::post('signals', [MeetingRoomSessionController::class, 'storeSignal'])
+                    ->name('signals.store');
+            });
         Route::get('meeting-invitations', [MeetingInvitationController::class, 'index'])
             ->name('meeting-invitations.index');
         Route::patch('meetings/{meeting:public_id}/invitation', [MeetingInvitationController::class, 'respond'])

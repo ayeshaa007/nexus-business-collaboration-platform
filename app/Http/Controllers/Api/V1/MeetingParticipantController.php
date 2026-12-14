@@ -57,6 +57,6 @@ class MeetingParticipantController extends Controller
 
     private function loadMeeting(Meeting $meeting): void
     {
-        $meeting->load(['organizer', 'deal', 'participants.user']);
+        $meeting->load(['organizer', 'deal', 'participants.user', 'room']);
     }
 }

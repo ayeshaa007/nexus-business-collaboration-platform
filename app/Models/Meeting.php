@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Str;
 
 class Meeting extends Model
@@ -93,6 +94,11 @@ class Meeting extends Model
     public function activities(): HasMany
     {
         return $this->hasMany(MeetingActivity::class);
+    }
+
+    public function room(): HasOne
+    {
+        return $this->hasOne(MeetingRoom::class);
     }
 
     public function isOrganizer(User $user): bool

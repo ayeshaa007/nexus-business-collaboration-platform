@@ -35,7 +35,7 @@ class MeetingController extends Controller
 
         $query = Meeting::query()
             ->visibleTo($viewer)
-            ->with(['organizer', 'deal', 'participants.user']);
+            ->with(['organizer', 'deal', 'participants.user', 'room']);
 
         $statuses = $this->statusesFrom($validated['status'] ?? null);
 
@@ -185,6 +185,6 @@ class MeetingController extends Controller
 
     private function loadMeeting(Meeting $meeting): void
     {
-        $meeting->load(['organizer', 'deal', 'participants.user']);
+        $meeting->load(['organizer', 'deal', 'participants.user', 'room']);
     }
 }

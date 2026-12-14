@@ -65,7 +65,7 @@ class MeetingInvitationController extends Controller
             MeetingInvitationStatus::from($request->validated('status')),
         );
 
-        $meeting->load(['organizer', 'deal', 'participants.user']);
+        $meeting->load(['organizer', 'deal', 'participants.user', 'room']);
 
         return ApiResponse::success(new MeetingResource($meeting), 'Invitation response recorded.');
     }

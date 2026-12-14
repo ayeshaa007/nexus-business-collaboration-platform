@@ -68,6 +68,15 @@ class MeetingResource extends JsonResource
                 'canRespond' => $permissions['respond'],
             ],
             'permissions' => $permissions,
+            'room' => $this->relationLoaded('room') && $this->room !== null
+                ? [
+                    'id' => $this->room->public_id,
+                    'status' => $this->room->status->value,
+                    'statusLabel' => $this->room->status->label(),
+                    'startedAt' => $this->room->started_at?->toIso8601String(),
+                    'endedAt' => $this->room->ended_at?->toIso8601String(),
+                ]
+                : null,
             'allowedStatusTransitions' => $permissions['update']
                 ? array_map(
                     fn ($status): array => [
@@ -98,6 +107,9 @@ class MeetingResource extends JsonResource
                 'viewParticipants' => false,
                 'addParticipant' => false,
                 'removeParticipant' => false,
+                'startRoom' => false,
+                'joinRoom' => false,
+                'endRoom' => false,
             ];
         }
 
@@ -115,6 +127,9 @@ class MeetingResource extends JsonResource
             'viewParticipants' => $gate->allows('viewParticipants', $this->resource),
             'addParticipant' => $gate->allows('addParticipant', $this->resource),
             'removeParticipant' => $gate->allows('removeParticipant', $this->resource),
+            'startRoom' => $gate->allows('startRoom', $this->resource),
+            'joinRoom' => $gate->allows('joinRoom', $this->resource),
+            'endRoom' => $gate->allows('endRoom', $this->resource),
         ];
     }
 }
