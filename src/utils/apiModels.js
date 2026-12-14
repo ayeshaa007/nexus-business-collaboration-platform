@@ -180,6 +180,49 @@ export const normalizeMeetingActivity = (activity) => {
   };
 };
 
+export const normalizeMeetingRoomParticipant = (participant) => {
+  if (!participant) return null;
+
+  return {
+    ...participant,
+    user: normalizeUser(participant.user),
+    sessionId: participant.sessionId || null,
+    joinedAt: participant.joinedAt || null,
+    lastSeenAt: participant.lastSeenAt || null,
+    leftAt: participant.leftAt || null,
+  };
+};
+
+export const normalizeMeetingRoom = (room) => {
+  if (!room) return null;
+
+  return {
+    ...room,
+    participants: (room.participants || [])
+      .map(normalizeMeetingRoomParticipant)
+      .filter(Boolean),
+  };
+};
+
+export const normalizeMeetingRoomInfo = (info) => {
+  if (!info) return null;
+
+  return {
+    ...info,
+    room: normalizeMeetingRoom(info.room),
+    access: info.access ?? {},
+  };
+};
+
+export const normalizeMeetingSignal = (signal) => {
+  if (!signal) return null;
+
+  return {
+    ...signal,
+    payload: signal.payload ?? {},
+  };
+};
+
 export const normalizeWallet = (wallet) => {
   if (!wallet) return null;
 

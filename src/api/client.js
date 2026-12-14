@@ -45,7 +45,7 @@ async function ensureCsrfCookie() {
   return csrfRequest;
 }
 
-async function request(path, { method = 'GET', body, retryOnCsrfFailure = true } = {}) {
+async function request(path, { method = 'GET', body, retryOnCsrfFailure = true, headers: extraHeaders = {} } = {}) {
   const upperMethod = method.toUpperCase();
   const isWrite = !['GET', 'HEAD', 'OPTIONS'].includes(upperMethod);
 
@@ -53,7 +53,7 @@ async function request(path, { method = 'GET', body, retryOnCsrfFailure = true }
     await ensureCsrfCookie();
   }
 
-  const headers = { Accept: 'application/json' };
+  const headers = { Accept: 'application/json', ...extraHeaders };
   const xsrfToken = readCookie('XSRF-TOKEN');
 
   if (xsrfToken) {
@@ -87,7 +87,7 @@ async function request(path, { method = 'GET', body, retryOnCsrfFailure = true }
   // A stale CSRF cookie can happen after a session expires. Refresh it once.
   if (response.status === 419 && isWrite && retryOnCsrfFailure) {
     csrfRequest = null;
-    return request(path, { method, body, retryOnCsrfFailure: false });
+    return request(path, { method, body, retryOnCsrfFailure: false, headers: extraHeaders });
   }
 
   const text = await response.text();
@@ -129,19 +129,24 @@ function parseFilename(disposition) {
 }
 
 export const api = {
-  get: async (path) => (await request(path))?.data ?? null,
-  getPage: async (path) => {
-    const json = await request(path);
+  get: async (path, options = {}) => (await request(path, options))?.data ?? null,
+  getPage: async (path, options = {}) => {
+    const json = await request(path, options);
     return {
       data: json?.data ?? [],
       meta: json?.meta ?? {},
     };
   },
-  post: async (path, body) => (await request(path, { method: 'POST', body }))?.data ?? null,
-  patch: async (path, body) => (await request(path, { method: 'PATCH', body }))?.data ?? null,
-  put: async (path, body) => (await request(path, { method: 'PUT', body }))?.data ?? null,
-  delete: async (path) => (await request(path, { method: 'DELETE' }))?.data ?? null,
-  upload: async (path, formData) => (await request(path, { method: 'POST', body: formData }))?.data ?? null,
+  post: async (path, body, options = {}) =>
+    (await request(path, { ...options, method: 'POST', body }))?.data ?? null,
+  patch: async (path, body, options = {}) =>
+    (await request(path, { ...options, method: 'PATCH', body }))?.data ?? null,
+  put: async (path, body, options = {}) =>
+    (await request(path, { ...options, method: 'PUT', body }))?.data ?? null,
+  delete: async (path, options = {}) =>
+    (await request(path, { ...options, method: 'DELETE' }))?.data ?? null,
+  upload: async (path, formData, options = {}) =>
+    (await request(path, { ...options, method: 'POST', body: formData }))?.data ?? null,
   download: async (path) => {
     let response;
     try {

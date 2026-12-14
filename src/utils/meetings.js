@@ -345,6 +345,22 @@ export const meetingActivityDescription = (activity) => {
     return metadata.reason ? `Cancelled: ${metadata.reason}` : 'Meeting cancelled';
   }
 
+  if (action === 'room_started') {
+    return 'Video meeting room started';
+  }
+
+  if (action === 'room_joined') {
+    return metadata.name ? `${metadata.name} joined the video room` : 'Participant joined the video room';
+  }
+
+  if (action === 'room_left') {
+    return metadata.name ? `${metadata.name} left the video room` : 'Participant left the video room';
+  }
+
+  if (action === 'room_ended') {
+    return 'Video meeting room ended';
+  }
+
   if (action === 'completed') {
     return 'Meeting marked as completed';
   }

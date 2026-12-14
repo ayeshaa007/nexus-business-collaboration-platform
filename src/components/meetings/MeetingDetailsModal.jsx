@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
   Ban,
@@ -52,6 +53,7 @@ export const MeetingDetailsModal = ({
   onEdit,
   currentUser,
 }) => {
+  const navigate = useNavigate();
   const [meeting, setMeeting] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
@@ -635,6 +637,21 @@ export const MeetingDetailsModal = ({
             ) : (
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
+                  {meeting.status === 'scheduled' &&
+                    meeting.meetingType === 'virtual' &&
+                    (isOrganizer || viewerInvitation?.status === 'accepted') && (
+                      <Button
+                        size="sm"
+                        leftIcon={<Video size={14} />}
+                        onClick={() => {
+                          onClose?.();
+                          navigate(`/video-call/${encodeURIComponent(meeting.id)}`);
+                        }}
+                      >
+                        {meeting.room?.status === 'active' ? 'Join video room' : 'Video room'}
+                      </Button>
+                    )}
+
                   {meeting.status === 'scheduled' &&
                     viewerInvitation?.canRespond &&
                     permissions.respond && (

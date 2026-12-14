@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Calendar, ChevronRight } from 'lucide-react';
+import { Calendar, ChevronRight, Video } from 'lucide-react';
 import { Card, CardBody, CardHeader } from '../ui/Card';
 import { Badge } from '../ui/Badge';
 import { meetingsApi } from '../../api/meetings';
@@ -119,6 +119,17 @@ export const UpcomingMeetingsCard = ({ limit = 3, onCount, className = '' }) => 
                     With {counterpart.name}
                   </p>
                 )}
+                {meeting.meetingType === 'virtual' &&
+                  meeting.room?.status !== 'ended' &&
+                  (meeting.isOrganizer || meeting.viewerInvitation?.status === 'accepted') && (
+                    <Link
+                      to={`/video-call/${encodeURIComponent(meeting.id)}`}
+                      className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-primary-600 hover:text-primary-500"
+                    >
+                      <Video size={12} />
+                      {meeting.room?.status === 'active' ? 'Join video room' : 'Open video room'}
+                    </Link>
+                  )}
               </div>
             );
           })

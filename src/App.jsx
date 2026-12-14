@@ -37,6 +37,7 @@ import { ChatPage } from './pages/chat/ChatPage';
 // New feature pages (Week 1-3)
 import { CalendarPage } from './pages/calendar/CalendarPage';
 import { VideoCallPage } from './pages/videocall/VideoCallPage';
+import { MeetingRoomPage } from './pages/videocall/MeetingRoomPage';
 import { DocumentChamberPage } from './pages/documents/DocumentChamberPage';
 import { PaymentsPage } from './pages/payments/PaymentsPage';
 import { SecurityPage } from './pages/security/SecurityPage';
@@ -117,6 +118,7 @@ function App() {
           {/* ── New features (Week 1–3) ── */}
           <Route path="/calendar"          element={<DashboardLayout />}><Route index element={<CalendarPage />} /></Route>
           <Route path="/video-call"        element={<DashboardLayout />}><Route index element={<VideoCallPage />} /></Route>
+          <Route path="/video-call/:meetingId" element={<DashboardLayout />}><Route index element={<MeetingRoomPage />} /></Route>
           <Route path="/document-chamber"  element={<DashboardLayout />}><Route index element={<DocumentChamberPage />} /></Route>
           <Route path="/payments"          element={<DashboardLayout />}><Route index element={<PaymentsPage />} /></Route>
           <Route path="/security"          element={<DashboardLayout />}><Route index element={<SecurityPage />} /></Route>

@@ -25,3 +25,45 @@ export const meetingsApi = {
   respond: (id, status) =>
     api.patch(`/meetings/${encodeURIComponent(id)}/invitation`, { status }),
 };
+
+const roomToken = (token) => ({
+  headers: { 'X-Meeting-Token': token },
+});
+
+export const meetingRoomsApi = {
+  show: (meetingId) =>
+    api.get(`/meetings/${encodeURIComponent(meetingId)}/room`),
+  start: (meetingId) =>
+    api.post(`/meetings/${encodeURIComponent(meetingId)}/room/start`),
+  join: (meetingId) =>
+    api.post(`/meetings/${encodeURIComponent(meetingId)}/room/join`),
+  heartbeat: (roomId, token) =>
+    api.post(
+      `/meeting-rooms/${encodeURIComponent(roomId)}/heartbeat`,
+      undefined,
+      roomToken(token),
+    ),
+  leave: (roomId, token) =>
+    api.post(
+      `/meeting-rooms/${encodeURIComponent(roomId)}/leave`,
+      undefined,
+      roomToken(token),
+    ),
+  end: (roomId, token) =>
+    api.post(
+      `/meeting-rooms/${encodeURIComponent(roomId)}/end`,
+      undefined,
+      roomToken(token),
+    ),
+  signals: (roomId, token, since = 0) =>
+    api.get(
+      `/meeting-rooms/${encodeURIComponent(roomId)}/signals?since=${encodeURIComponent(since)}`,
+      roomToken(token),
+    ),
+  sendSignal: (roomId, token, payload) =>
+    api.post(
+      `/meeting-rooms/${encodeURIComponent(roomId)}/signals`,
+      payload,
+      roomToken(token),
+    ),
+};
