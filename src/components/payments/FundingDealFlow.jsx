@@ -3,7 +3,13 @@ import { CheckCircle, Circle, ArrowRight } from 'lucide-react';
 import { Card, CardBody, CardHeader } from '../ui/Card';
 import { Badge } from '../ui/Badge';
 
-export const FundingDealFlow = ({ steps = [], dealName, totalAmount }) => {
+export const FundingDealFlow = ({
+  steps = [],
+  dealName,
+  totalAmount,
+  completionTitle = 'Deal Complete!',
+  completionDetail = 'Funds have been successfully released.',
+}) => {
   const completedSteps = steps.filter((s) => s.completed).length;
   const progress = steps.length > 0 ? (completedSteps / steps.length) * 100 : 0;
 
@@ -98,8 +104,8 @@ export const FundingDealFlow = ({ steps = [], dealName, totalAmount }) => {
         {progress === 100 && (
           <div className="text-center py-3 bg-green-50 border border-green-200 rounded-xl">
             <CheckCircle size={24} className="mx-auto text-green-600 mb-1" />
-            <p className="text-sm font-semibold text-green-800">Deal Complete!</p>
-            <p className="text-xs text-green-600">Funds have been successfully released.</p>
+            <p className="text-sm font-semibold text-green-800">{completionTitle}</p>
+            <p className="text-xs text-green-600">{completionDetail}</p>
           </div>
         )}
       </CardBody>

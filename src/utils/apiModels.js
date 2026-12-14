@@ -180,4 +180,61 @@ export const normalizeMeetingActivity = (activity) => {
   };
 };
 
+export const normalizeWallet = (wallet) => {
+  if (!wallet) return null;
+
+  return {
+    ...wallet,
+    balanceValue: Number(wallet.balance ?? 0),
+    reservedValue: Number(wallet.reserved ?? 0),
+    totalValue: Number(wallet.total ?? 0),
+    availableCurrencies: wallet.availableCurrencies?.length
+      ? wallet.availableCurrencies
+      : [wallet.currency || 'USD'],
+    permissions: wallet.permissions ?? {},
+  };
+};
+
+export const normalizeWalletTransaction = (transaction) => {
+  if (!transaction) return null;
+
+  return {
+    ...transaction,
+    amountValue: Number(transaction.amount ?? 0),
+    balanceAfterValue: Number(transaction.balanceAfter ?? 0),
+    reservedAfterValue: Number(transaction.reservedAfter ?? 0),
+    isCredit: ['deposit', 'escrow_release', 'escrow_refund'].includes(transaction.type),
+    isSimulated: transaction.isSimulated ?? true,
+  };
+};
+
+export const normalizeEscrow = (escrow) => {
+  if (!escrow) return null;
+
+  return {
+    ...escrow,
+    amountValue: Number(escrow.amount ?? 0),
+    initiatedBy: normalizeUser(escrow.initiatedBy),
+    funder: normalizeUser(escrow.funder),
+    beneficiary: normalizeUser(escrow.beneficiary),
+    counterpart: normalizeUser(escrow.counterpart),
+    permissions: escrow.permissions ?? {},
+    allowedActions: escrow.allowedActions ?? [],
+    activityCount: Number(escrow.activityCount ?? 0),
+  };
+};
+
+export const normalizeEscrowActivity = (activity) => {
+  if (!activity) return null;
+
+  return {
+    ...activity,
+    actor: normalizeUser(activity.actor),
+    oldValues: activity.oldValues ?? {},
+    newValues: activity.newValues ?? {},
+    metadata: activity.metadata ?? {},
+  };
+};
+
+
 

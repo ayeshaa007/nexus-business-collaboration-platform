@@ -78,6 +78,7 @@ async function request(path, { method = 'GET', body, retryOnCsrfFailure = true }
       credentials: 'include',
       headers,
       body: payload,
+      cache: 'no-store',
     });
   } catch {
     throw new ApiError('Unable to reach the server. Please try again.', 0);

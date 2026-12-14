@@ -1,300 +1,586 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  ArrowDownLeft, ArrowUpRight, RefreshCw, X, Check, AlertCircle,
+  AlertCircle,
+  ArrowDownLeft,
+  ArrowUpRight,
+  CheckCircle2,
+  Loader2,
+  Lock,
+  Plus,
+  RefreshCw,
+  ShieldCheck,
+  Wallet as WalletIcon,
 } from 'lucide-react';
 import { WalletCard } from '../../components/payments/WalletCard';
 import { TransactionTable } from '../../components/payments/TransactionTable';
 import { FundingDealFlow } from '../../components/payments/FundingDealFlow';
+import { DepositWithdrawModal } from '../../components/payments/DepositWithdrawModal';
+import { CreateEscrowModal } from '../../components/payments/CreateEscrowModal';
+import { EscrowDetailsModal } from '../../components/payments/EscrowDetailsModal';
+import { EscrowCard } from '../../components/payments/EscrowCard';
 import { Card, CardBody, CardHeader } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { useAuth } from '../../context/AuthContext';
-import { walletData, transactions, fundingDealFlow, addTransaction } from '../../data/paymentsData';
+import { paymentsApi } from '../../api/payments';
+import {
+  normalizeEscrow,
+  normalizeWallet,
+  normalizeWalletTransaction,
+} from '../../utils/apiModels';
+import {
+  escrowFlowSteps,
+  escrowStatusLabel,
+  formatWalletDate,
+  formatWalletMoney,
+  isTransactionCredit,
+  paymentErrorMessage,
+  transactionTypeLabel,
+  walletCurrencyOptions,
+} from '../../utils/payments';
 
-// Modal component
-const Modal = ({ title, icon, onClose, children }) => (
-  <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-    <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md">
-      <div className="flex items-center justify-between px-5 py-4 border-b border-gray-200">
-        <div className="flex items-center gap-2">
-          {icon}
-          <h3 className="text-lg font-semibold text-gray-900">{title}</h3>
-        </div>
-        <button onClick={onClose} className="p-1 hover:bg-gray-100 rounded-full">
-          <X size={20} />
-        </button>
-      </div>
-      <div className="p-5">{children}</div>
-    </div>
-  </div>
-);
+const emptyMeta = { currentPage: 1, perPage: 20, total: 0, lastPage: 1 };
+const emptyFilters = { type: 'all', status: 'all', from: '', to: '', search: '' };
 
-const fmt = (n) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
+const escrowFilters = [
+  { value: 'all', label: 'All escrows' },
+  { value: 'pending', label: 'Pending' },
+  { value: 'funded', label: 'Funded' },
+  { value: 'release_requested', label: 'Release requested' },
+  { value: 'released', label: 'Released' },
+  { value: 'refunded', label: 'Refunded' },
+  { value: 'cancelled', label: 'Cancelled' },
+];
+
+const typeIcon = {
+  deposit: <ArrowDownLeft size={15} className="text-green-600" />,
+  withdrawal: <ArrowUpRight size={15} className="text-red-500" />,
+  escrow_reserve: <Lock size={15} className="text-yellow-600" />,
+  escrow_release: <ArrowDownLeft size={15} className="text-primary-600" />,
+  escrow_refund: <RefreshCw size={15} className="text-secondary-600" />,
+};
 
 export const PaymentsPage = () => {
   const { user } = useAuth();
-  const [txList, setTxList] = useState([...transactions]);
-  const [wallet, setWallet] = useState(
-    walletData[user?.id] || { balance: 0, currency: 'USD', escrowBalance: 0 }
-  );
-  const [modal, setModal] = useState(null); // 'deposit' | 'withdraw' | 'transfer' | null
-  const [form, setForm] = useState({ amount: '', recipient: '', note: '' });
-  const [success, setSuccess] = useState('');
+  const isAdmin = user?.role === 'admin';
+
+  const [currency, setCurrency] = useState('USD');
+  const [wallet, setWallet] = useState(null);
+  const [walletLoading, setWalletLoading] = useState(!isAdmin);
+
+  const [transactions, setTransactions] = useState([]);
+  const [txMeta, setTxMeta] = useState(emptyMeta);
+  const [txPage, setTxPage] = useState(1);
+  const [filters, setFilters] = useState(emptyFilters);
+  const [txLoading, setTxLoading] = useState(!isAdmin);
+
+  const [escrows, setEscrows] = useState([]);
+  const [escrowMeta, setEscrowMeta] = useState(emptyMeta);
+  const [escrowStatus, setEscrowStatus] = useState('all');
+  const [escrowsLoading, setEscrowsLoading] = useState(!isAdmin);
+
   const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+  const [walletRefresh, setWalletRefresh] = useState(0);
+  const [escrowRefresh, setEscrowRefresh] = useState(0);
+  const [txRefresh, setTxRefresh] = useState(0);
 
-  const setF = (k) => (e) => setForm((p) => ({ ...p, [k]: e.target.value }));
+  const [moneyModal, setMoneyModal] = useState(null);
+  const [createEscrowOpen, setCreateEscrowOpen] = useState(false);
+  const [selectedEscrowId, setSelectedEscrowId] = useState(null);
 
-  const handleAction = () => {
-    const amount = parseFloat(form.amount);
-    if (!amount || amount <= 0) { setError('Enter a valid amount.'); return; }
+  const loadWallet = useCallback(async () => {
+    if (isAdmin) return;
 
-    if (modal === 'withdraw' && amount > wallet.balance) {
-      setError('Insufficient balance.');
-      return;
-    }
-
-    const tx = addTransaction({
-      type: modal,
-      amount,
-      senderId: user?.id || 'current',
-      senderName: user?.name || 'You',
-      receiverId: modal === 'deposit' ? 'nexus' : form.recipient || 'recipient',
-      receiverName: modal === 'deposit' ? 'Nexus Wallet' : form.recipient || 'Recipient',
-      description: form.note || `${modal.charAt(0).toUpperCase() + modal.slice(1)} of ${fmt(amount)}`,
-      status: 'completed',
-    });
-
-    setTxList((prev) => [tx, ...prev]);
-
-    if (modal === 'deposit') setWallet((w) => ({ ...w, balance: w.balance + amount }));
-    if (modal === 'withdraw') setWallet((w) => ({ ...w, balance: w.balance - amount }));
-    if (modal === 'transfer') setWallet((w) => ({ ...w, balance: w.balance - amount }));
-
-    setSuccess(`${modal.charAt(0).toUpperCase() + modal.slice(1)} of ${fmt(amount)} successful!`);
-    setForm({ amount: '', recipient: '', note: '' });
+    setWalletLoading(true);
     setError('');
-    setTimeout(() => { setSuccess(''); setModal(null); }, 1800);
+
+    try {
+      const data = await paymentsApi.wallet({ currency });
+      setWallet(normalizeWallet(data));
+    } catch (loadError) {
+      setWallet(null);
+      setError(paymentErrorMessage(loadError));
+    } finally {
+      setWalletLoading(false);
+    }
+  }, [currency, isAdmin]);
+
+  const loadTransactions = useCallback(async () => {
+    if (isAdmin) return;
+
+    setTxLoading(true);
+
+    try {
+      const response = await paymentsApi.transactions({
+        currency,
+        type: filters.type !== 'all' ? filters.type : undefined,
+        status: filters.status !== 'all' ? filters.status : undefined,
+        from: filters.from || undefined,
+        to: filters.to || undefined,
+        page: txPage,
+        per_page: 20,
+      });
+
+      setTransactions(
+        (response.data || []).map(normalizeWalletTransaction).filter(Boolean),
+      );
+      setTxMeta(response.meta?.pagination || emptyMeta);
+    } catch (loadError) {
+      setTransactions([]);
+      setTxMeta(emptyMeta);
+      setError((current) => current || paymentErrorMessage(loadError));
+    } finally {
+      setTxLoading(false);
+    }
+  }, [currency, filters.type, filters.status, filters.from, filters.to, txPage, isAdmin]);
+
+  const loadEscrows = useCallback(async () => {
+    if (isAdmin) return;
+
+    setEscrowsLoading(true);
+
+    try {
+      const response = await paymentsApi.escrows({
+        status: escrowStatus !== 'all' ? escrowStatus : undefined,
+        per_page: 50,
+      });
+
+      setEscrows((response.data || []).map(normalizeEscrow).filter(Boolean));
+      setEscrowMeta(response.meta?.pagination || emptyMeta);
+    } catch (loadError) {
+      setEscrows([]);
+      setEscrowMeta(emptyMeta);
+      setError((current) => current || paymentErrorMessage(loadError));
+    } finally {
+      setEscrowsLoading(false);
+    }
+  }, [escrowStatus, isAdmin]);
+
+  useEffect(() => {
+    loadWallet();
+  }, [loadWallet, walletRefresh]);
+
+  useEffect(() => {
+    loadTransactions();
+  }, [loadTransactions, txRefresh]);
+
+  useEffect(() => {
+    loadEscrows();
+  }, [loadEscrows, escrowRefresh]);
+
+  const handleCurrencyChange = (nextCurrency) => {
+    setCurrency(nextCurrency);
+    setTxPage(1);
   };
 
-  const openModal = (type) => { setModal(type); setError(''); setSuccess(''); };
+  const handleFilterChange = (nextFilters) => {
+    const { search, ...serverFilters } = nextFilters;
+    setFilters({ ...serverFilters, search: search ?? '' });
+    setTxPage(1);
+  };
+
+  const handleMoneyCompleted = (response) => {
+    setSuccess(
+      response?.transaction?.type === 'withdrawal'
+        ? 'Simulated withdrawal recorded. No real money moved.'
+        : 'Simulated deposit recorded. No real money moved.',
+    );
+    setError('');
+
+    if (response?.wallet) {
+      setWallet(normalizeWallet(response.wallet));
+
+      if (response.wallet.currency && response.wallet.currency !== currency) {
+        setCurrency(response.wallet.currency);
+      }
+    }
+
+    setWalletRefresh((value) => value + 1);
+    setTxRefresh((value) => value + 1);
+    setEscrowRefresh((value) => value + 1);
+  };
+
+  const handleEscrowCreated = (escrow) => {
+    setCreateEscrowOpen(false);
+    setSuccess('Simulated escrow created. It is not funded yet.');
+    setError('');
+    setEscrowRefresh((value) => value + 1);
+    setSelectedEscrowId(escrow?.id || null);
+  };
+
+  const handleEscrowChanged = () => {
+    setEscrowRefresh((value) => value + 1);
+    setWalletRefresh((value) => value + 1);
+    setTxRefresh((value) => value + 1);
+  };
+
+  const featuredEscrow = useMemo(
+    () =>
+      escrows.find((escrow) => escrow.id === selectedEscrowId) ||
+      escrows[0] ||
+      null,
+    [escrows, selectedEscrowId],
+  );
+
+  const stats = [
+    {
+      label: 'Available',
+      value: wallet ? formatWalletMoney(wallet.balance, wallet.currency) : '-',
+      color: 'text-green-700',
+      bg: 'bg-green-50',
+    },
+    {
+      label: 'Reserved in escrow',
+      value: wallet ? formatWalletMoney(wallet.reserved, wallet.currency) : '-',
+      color: 'text-amber-700',
+      bg: 'bg-amber-50',
+    },
+    {
+      label: 'Simulated escrows',
+      value: escrowMeta.total ?? escrows.length,
+      color: 'text-primary-700',
+      bg: 'bg-primary-50',
+    },
+    {
+      label: 'Ledger entries',
+      value: txMeta.total ?? transactions.length,
+      color: 'text-secondary-700',
+      bg: 'bg-secondary-50',
+    },
+  ];
+
+  if (isAdmin) {
+    return (
+      <div className="animate-fade-in space-y-6">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900">Payments &amp; Wallet</h1>
+          <p className="text-gray-600">
+            Simulated wallet, ledger, and deal escrow for entrepreneurs and investors
+          </p>
+        </div>
+        <div className="flex items-start gap-2 rounded-lg border border-gray-200 bg-gray-50 p-4 text-sm text-gray-600">
+          <AlertCircle size={17} className="mt-0.5 flex-shrink-0" />
+          <span>
+            Administrator accounts cannot own wallets or participate in deal escrows, so no
+            simulated financial data is shown. All wallet activity is simulated and for testing
+            only.
+          </span>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div className="space-y-6 animate-fade-in">
-      {/* Header */}
-      <div>
-        <h1 className="text-2xl font-bold text-gray-900">Payments & Wallet</h1>
-        <p className="text-gray-600">Manage deposits, withdrawals, transfers and deal funding</p>
+    <div className="animate-fade-in space-y-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900">Payments &amp; Wallet</h1>
+          <p className="text-gray-600">
+            Simulated deposits, withdrawals, ledger history, and deal escrow
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-700">
+            SIMULATED / TEST ONLY
+          </span>
+          <Button
+            size="sm"
+            variant="outline"
+            leftIcon={<Plus size={15} />}
+            onClick={() => setCreateEscrowOpen(true)}
+          >
+            New escrow
+          </Button>
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Left col */}
+      {success && (
+        <div className="flex items-start gap-2 rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-700">
+          <CheckCircle2 size={16} className="mt-0.5 flex-shrink-0" />
+          <span>{success}</span>
+        </div>
+      )}
+
+      {error && (
+        <div className="flex flex-wrap items-start justify-between gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+          <span className="flex items-start gap-2">
+            <AlertCircle size={16} className="mt-0.5 flex-shrink-0" />
+            <span>{error}</span>
+          </span>
+          <Button
+            size="xs"
+            variant="outline"
+            leftIcon={<RefreshCw size={12} />}
+            onClick={() => {
+              setError('');
+              setWalletRefresh((value) => value + 1);
+              setTxRefresh((value) => value + 1);
+              setEscrowRefresh((value) => value + 1);
+            }}
+          >
+            Retry
+          </Button>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <div className="space-y-5">
-          {/* Wallet card */}
           <WalletCard
             wallet={wallet}
-            onDeposit={() => openModal('deposit')}
-            onWithdraw={() => openModal('withdraw')}
-            onTransfer={() => openModal('transfer')}
+            currencies={wallet?.availableCurrencies || [currency]}
+            onCurrencyChange={handleCurrencyChange}
+            onDeposit={() => setMoneyModal('deposit')}
+            onWithdraw={() => setMoneyModal('withdraw')}
+            isLoading={walletLoading}
           />
 
-          {/* Quick stats */}
           <div className="grid grid-cols-2 gap-3">
-            {[
-              {
-                label: 'Total Deposited',
-                value: fmt(txList.filter((t) => t.type === 'deposit' && t.senderId === user?.id).reduce((s, t) => s + t.amount, 0) + 50000),
-                color: 'text-green-700',
-                bg: 'bg-green-50',
-              },
-              {
-                label: 'Total Withdrawn',
-                value: fmt(txList.filter((t) => t.type === 'withdrawal' && t.senderId === user?.id).reduce((s, t) => s + t.amount, 0)),
-                color: 'text-red-600',
-                bg: 'bg-red-50',
-              },
-              {
-                label: 'In Escrow',
-                value: fmt(wallet.escrowBalance || 0),
-                color: 'text-yellow-700',
-                bg: 'bg-yellow-50',
-              },
-              {
-                label: 'Transactions',
-                value: txList.length,
-                color: 'text-primary-700',
-                bg: 'bg-primary-50',
-              },
-            ].map((s) => (
-              <Card key={s.label} className={s.bg}>
-                <CardBody className="py-3 px-4">
-                  <p className="text-xs text-gray-500">{s.label}</p>
-                  <p className={`text-lg font-bold ${s.color}`}>{s.value}</p>
+            {stats.map((stat) => (
+              <Card key={stat.label} className={stat.bg}>
+                <CardBody className="px-4 py-3">
+                  <p className="text-xs text-gray-500">{stat.label}</p>
+                  <p className={`truncate text-sm font-bold ${stat.color}`}>{stat.value}</p>
                 </CardBody>
               </Card>
             ))}
           </div>
+
+          <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+            <ShieldCheck size={15} className="mt-0.5 flex-shrink-0" />
+            <span>
+              Every balance and transaction here is simulated test data. There is no payment
+              gateway, bank connection, or custody of real funds.
+            </span>
+          </div>
         </div>
 
-        {/* Right col: deal flow + recent */}
-        <div className="lg:col-span-2 space-y-5">
-          <FundingDealFlow
-            steps={fundingDealFlow}
-            dealName="TechWave AI – Series A"
-            totalAmount="$1.5M"
-          />
+        <div className="space-y-5 lg:col-span-2">
+          {featuredEscrow ? (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-semibold uppercase tracking-wide text-gray-500">
+                  Featured escrow progress
+                </h2>
+                <Button
+                  size="xs"
+                  variant="link"
+                  onClick={() => setSelectedEscrowId(featuredEscrow.id)}
+                >
+                  Open details
+                </Button>
+              </div>
+              <FundingDealFlow
+                steps={escrowFlowSteps(featuredEscrow)}
+                dealName={featuredEscrow.deal?.title}
+                totalAmount={formatWalletMoney(
+                  featuredEscrow.amount,
+                  featuredEscrow.currency,
+                )}
+                completionTitle={
+                  featuredEscrow.status === 'refunded'
+                    ? 'Escrow refunded'
+                    : featuredEscrow.status === 'cancelled'
+                      ? 'Escrow cancelled'
+                      : 'Deal Complete!'
+                }
+                completionDetail={
+                  featuredEscrow.status === 'refunded'
+                    ? 'Reserved simulated funds were returned to the funder.'
+                    : featuredEscrow.status === 'cancelled'
+                      ? 'No simulated funds were reserved for this escrow.'
+                      : 'Simulated funds were released to the beneficiary.'
+                }
+              />
+            </div>
+          ) : (
+            <Card>
+              <CardBody className="flex flex-col items-center gap-2 py-8 text-center">
+                <span className="rounded-full bg-primary-50 p-3 text-primary-600">
+                  <Lock size={20} />
+                </span>
+                <p className="text-sm font-semibold text-gray-900">No simulated escrow yet</p>
+                <p className="max-w-md text-xs text-gray-500">
+                  Escrows can only be created for accepted deals. Create one to track simulated
+                  funding, release requests, and settlement.
+                </p>
+                <Button
+                  size="sm"
+                  leftIcon={<Plus size={14} />}
+                  onClick={() => setCreateEscrowOpen(true)}
+                >
+                  New escrow
+                </Button>
+              </CardBody>
+            </Card>
+          )}
 
-          {/* Recent transactions (mini) */}
           <Card>
             <CardHeader>
-              <h2 className="text-base font-semibold text-gray-900">Recent Activity</h2>
+              <div className="flex items-center justify-between">
+                <h2 className="text-base font-semibold text-gray-900">Recent activity</h2>
+                <Badge variant="warning" size="sm">
+                  Simulated
+                </Badge>
+              </div>
             </CardHeader>
             <CardBody className="space-y-2 p-3">
-              {txList.slice(0, 4).map((tx) => (
-                <div key={tx.id} className="flex items-center gap-3 p-2 hover:bg-gray-50 rounded-lg transition-colors">
-                  <div className={`p-2 rounded-lg ${
-                    tx.type === 'deposit' ? 'bg-green-50' :
-                    tx.type === 'withdrawal' ? 'bg-red-50' :
-                    tx.type === 'escrow' ? 'bg-yellow-50' : 'bg-blue-50'
-                  }`}>
-                    {tx.type === 'deposit' ? <ArrowDownLeft size={15} className="text-green-600" /> :
-                     tx.type === 'withdrawal' ? <ArrowUpRight size={15} className="text-red-500" /> :
-                     <RefreshCw size={15} className="text-blue-500" />}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-gray-900 truncate">{tx.description}</p>
-                    <p className="text-xs text-gray-500">{new Date(tx.date).toLocaleDateString()}</p>
-                  </div>
-                  <div className="text-right">
-                    <p className={`text-sm font-semibold ${tx.senderId === user?.id ? 'text-red-600' : 'text-green-600'}`}>
-                      {tx.senderId === user?.id ? '-' : '+'}{fmt(tx.amount)}
-                    </p>
-                    <Badge variant={tx.status === 'completed' ? 'success' : tx.status === 'pending' ? 'warning' : 'primary'} size="sm">
-                      {tx.status.replace('_', ' ')}
-                    </Badge>
-                  </div>
+              {txLoading ? (
+                <div className="flex items-center justify-center gap-2 py-6 text-sm text-gray-500">
+                  <Loader2 size={16} className="animate-spin" /> Loading ledger…
                 </div>
-              ))}
+              ) : transactions.length === 0 ? (
+                <div className="flex flex-col items-center gap-1 py-6 text-center">
+                  <WalletIcon size={22} className="text-gray-300" />
+                  <p className="text-sm text-gray-500">No simulated activity yet.</p>
+                  <p className="text-xs text-gray-400">
+                    Record a test deposit to start the ledger.
+                  </p>
+                </div>
+              ) : (
+                transactions.slice(0, 4).map((transaction) => {
+                  const credit = isTransactionCredit(transaction.type);
+
+                  return (
+                    <div
+                      key={transaction.id}
+                      className="flex items-center gap-3 rounded-lg p-2 transition-colors hover:bg-gray-50"
+                    >
+                      <div className="rounded-lg bg-gray-100 p-2">
+                        {typeIcon[transaction.type] || (
+                          <RefreshCw size={15} className="text-gray-500" />
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium text-gray-900">
+                          {transaction.description || transactionTypeLabel(transaction.type)}
+                        </p>
+                        <p className="text-xs text-gray-500">
+                          {formatWalletDate(transaction.createdAt)} ·{' '}
+                          {transactionTypeLabel(transaction.type)}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <p
+                          className={`text-sm font-semibold ${
+                            credit ? 'text-green-600' : 'text-red-600'
+                          }`}
+                        >
+                          {credit ? '+' : '-'}
+                          {formatWalletMoney(transaction.amount, transaction.currency)}
+                        </p>
+                        <Badge
+                          variant={transaction.status === 'completed' ? 'success' : 'warning'}
+                          size="sm"
+                        >
+                          {transaction.statusLabel || transaction.status}
+                        </Badge>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
             </CardBody>
           </Card>
         </div>
       </div>
 
-      {/* Full transaction table */}
-      <TransactionTable transactions={txList} currentUserId={user?.id} />
-
-      {/* Modals */}
-      {modal === 'deposit' && (
-        <Modal
-          title="Deposit Funds"
-          icon={<ArrowDownLeft size={18} className="text-green-600" />}
-          onClose={() => setModal(null)}
-        >
-          <div className="space-y-4">
-            {success && <div className="flex items-center gap-2 text-green-700 bg-green-50 border border-green-200 rounded-lg px-3 py-2 text-sm"><Check size={15} />{success}</div>}
-            {error && <div className="flex items-center gap-2 text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2 text-sm"><AlertCircle size={15} />{error}</div>}
+      <Card>
+        <CardHeader>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Amount (USD)</label>
-              <div className="relative">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 font-medium">$</span>
-                <input type="number" min="1" className="w-full pl-7 pr-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:border-primary-500"
-                  placeholder="0.00" value={form.amount} onChange={setF('amount')} />
-              </div>
+              <h2 className="text-lg font-semibold text-gray-900">Deal escrows</h2>
+              <p className="text-xs text-gray-500">
+                Reserved simulated funds are tracked per accepted deal. Participation in a deal
+                does not grant wallet or document permissions.
+              </p>
             </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Payment Method</label>
-              <select className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-primary-500">
-                <option>•••• •••• •••• 4242 (Visa)</option>
-                <option>•••• •••• •••• 5555 (Mastercard)</option>
-                <option>Bank Transfer (ACH)</option>
+            <div className="flex items-center gap-2">
+              <select
+                className="rounded-lg border border-gray-300 px-2 py-1.5 text-sm focus:border-primary-500 focus:outline-none"
+                value={escrowStatus}
+                onChange={(event) => setEscrowStatus(event.target.value)}
+                aria-label="Filter escrows by status"
+              >
+                {escrowFilters.map((filter) => (
+                  <option key={filter.value} value={filter.value}>
+                    {filter.label}
+                  </option>
+                ))}
               </select>
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Note (optional)</label>
-              <input className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-primary-500"
-                placeholder="Purpose of deposit" value={form.note} onChange={setF('note')} />
-            </div>
-            <div className="flex gap-2 pt-1">
-              <Button fullWidth onClick={handleAction} leftIcon={<ArrowDownLeft size={15} />}>
-                Deposit {form.amount ? fmt(parseFloat(form.amount) || 0) : ''}
+              <Button
+                size="sm"
+                leftIcon={<Plus size={14} />}
+                onClick={() => setCreateEscrowOpen(true)}
+              >
+                New escrow
               </Button>
-              <Button variant="outline" onClick={() => setModal(null)}>Cancel</Button>
             </div>
           </div>
-        </Modal>
+        </CardHeader>
+        <CardBody>
+          {escrowsLoading ? (
+            <div className="flex items-center justify-center gap-2 py-10 text-sm text-gray-500">
+              <Loader2 size={17} className="animate-spin" /> Loading simulated escrows…
+            </div>
+          ) : escrows.length === 0 ? (
+            <div className="py-8 text-center">
+              <p className="text-sm font-medium text-gray-700">
+                {escrowStatus === 'all'
+                  ? 'No simulated escrows yet.'
+                  : `No escrows with status “${escrowStatusLabel(escrowStatus)}”.`}
+              </p>
+              <p className="mt-1 text-xs text-gray-500">
+                Escrow creation requires an accepted deal between an entrepreneur and an
+                investor.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {escrows.map((escrow) => (
+                <EscrowCard
+                  key={escrow.id}
+                  escrow={escrow}
+                  onOpen={(item) => setSelectedEscrowId(item.id)}
+                />
+              ))}
+            </div>
+          )}
+        </CardBody>
+      </Card>
+
+      <TransactionTable
+        transactions={transactions}
+        meta={txMeta}
+        page={txPage}
+        onPageChange={setTxPage}
+        isLoading={txLoading}
+        filters={filters}
+        onFilterChange={handleFilterChange}
+      />
+
+      {moneyModal && (
+        <DepositWithdrawModal
+          mode={moneyModal}
+          wallet={wallet}
+          onClose={() => setMoneyModal(null)}
+          onCompleted={handleMoneyCompleted}
+        />
       )}
 
-      {modal === 'withdraw' && (
-        <Modal
-          title="Withdraw Funds"
-          icon={<ArrowUpRight size={18} className="text-red-500" />}
-          onClose={() => setModal(null)}
-        >
-          <div className="space-y-4">
-            {success && <div className="flex items-center gap-2 text-green-700 bg-green-50 border border-green-200 rounded-lg px-3 py-2 text-sm"><Check size={15} />{success}</div>}
-            {error && <div className="flex items-center gap-2 text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2 text-sm"><AlertCircle size={15} />{error}</div>}
-            <div className="p-3 bg-gray-50 rounded-lg text-sm text-gray-600">
-              Available: <span className="font-semibold text-gray-900">{fmt(wallet.balance)}</span>
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Amount (USD)</label>
-              <div className="relative">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 font-medium">$</span>
-                <input type="number" min="1" className="w-full pl-7 pr-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:border-primary-500"
-                  placeholder="0.00" value={form.amount} onChange={setF('amount')} />
-              </div>
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Withdraw To</label>
-              <select className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-primary-500">
-                <option>Bank Account (Chase ••••3487)</option>
-                <option>Bank Account (BoA ••••9921)</option>
-              </select>
-            </div>
-            <div className="flex gap-2 pt-1">
-              <Button fullWidth variant="error" onClick={handleAction} leftIcon={<ArrowUpRight size={15} />}>
-                Withdraw {form.amount ? fmt(parseFloat(form.amount) || 0) : ''}
-              </Button>
-              <Button variant="outline" onClick={() => setModal(null)}>Cancel</Button>
-            </div>
-          </div>
-        </Modal>
+      {createEscrowOpen && (
+        <CreateEscrowModal
+          onClose={() => setCreateEscrowOpen(false)}
+          onCreated={handleEscrowCreated}
+        />
       )}
 
-      {modal === 'transfer' && (
-        <Modal
-          title="Transfer Funds"
-          icon={<RefreshCw size={18} className="text-blue-500" />}
-          onClose={() => setModal(null)}
-        >
-          <div className="space-y-4">
-            {success && <div className="flex items-center gap-2 text-green-700 bg-green-50 border border-green-200 rounded-lg px-3 py-2 text-sm"><Check size={15} />{success}</div>}
-            {error && <div className="flex items-center gap-2 text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2 text-sm"><AlertCircle size={15} />{error}</div>}
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Recipient</label>
-              <input className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-primary-500"
-                placeholder="Name or Nexus ID" value={form.recipient} onChange={setF('recipient')} />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Amount (USD)</label>
-              <div className="relative">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 font-medium">$</span>
-                <input type="number" min="1" className="w-full pl-7 pr-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:border-primary-500"
-                  placeholder="0.00" value={form.amount} onChange={setF('amount')} />
-              </div>
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Note</label>
-              <input className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-primary-500"
-                placeholder="What's this for?" value={form.note} onChange={setF('note')} />
-            </div>
-            <div className="flex gap-2 pt-1">
-              <Button fullWidth onClick={handleAction} leftIcon={<RefreshCw size={15} />}>
-                Send Transfer
-              </Button>
-              <Button variant="outline" onClick={() => setModal(null)}>Cancel</Button>
-            </div>
-          </div>
-        </Modal>
+      {selectedEscrowId && (
+        <EscrowDetailsModal
+          escrowId={selectedEscrowId}
+          onClose={() => setSelectedEscrowId(null)}
+          onChanged={handleEscrowChanged}
+        />
       )}
     </div>
   );

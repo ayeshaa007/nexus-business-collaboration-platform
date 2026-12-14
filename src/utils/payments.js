@@ -1,0 +1,165 @@
+export const walletCurrencyOptions = [
+  { value: 'USD', label: 'USD - US Dollar' },
+  { value: 'EUR', label: 'EUR - Euro' },
+  { value: 'GBP', label: 'GBP - British Pound' },
+];
+
+export const walletCurrencyLabel = (value) =>
+  walletCurrencyOptions.find((currency) => currency.value === value)?.label || value || 'USD';
+
+export const formatWalletMoney = (amount, currency = 'USD') => {
+  if (amount === null || amount === undefined || amount === '') return '-';
+
+  const numeric = Number(amount);
+
+  if (!Number.isFinite(numeric)) return `${amount} ${currency}`;
+
+  try {
+    return new Intl.NumberFormat(undefined, {
+      style: 'currency',
+      currency,
+      maximumFractionDigits: 2,
+      minimumFractionDigits: 2,
+    }).format(numeric);
+  } catch {
+    return `${numeric.toLocaleString()} ${currency}`;
+  }
+};
+
+export const formatWalletDate = (value) => {
+  if (!value) return '-';
+
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) return '-';
+
+  return date.toLocaleDateString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  });
+};
+
+export const formatWalletDateTime = (value) => {
+  if (!value) return '-';
+
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) return '-';
+
+  return date.toLocaleString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+};
+
+export const transactionTypeMeta = {
+  deposit: { label: 'Simulated deposit', typeLabel: 'Deposit', variant: 'success' },
+  withdrawal: { label: 'Simulated withdrawal', typeLabel: 'Withdrawal', variant: 'error' },
+  escrow_reserve: { label: 'Escrow reservation', typeLabel: 'Escrow reserve', variant: 'warning' },
+  escrow_release: { label: 'Escrow release', typeLabel: 'Escrow release', variant: 'primary' },
+  escrow_refund: { label: 'Escrow refund', typeLabel: 'Escrow refund', variant: 'secondary' },
+};
+
+export const transactionTypeLabel = (value) =>
+  transactionTypeMeta[value]?.typeLabel || value || 'Transaction';
+
+export const transactionTypeVariant = (value) =>
+  transactionTypeMeta[value]?.variant || 'gray';
+
+export const isTransactionCredit = (value) =>
+  ['deposit', 'escrow_release', 'escrow_refund'].includes(value);
+
+export const escrowStatusMeta = {
+  pending: { label: 'Pending funding', variant: 'warning' },
+  funded: { label: 'Funded', variant: 'primary' },
+  release_requested: { label: 'Release requested', variant: 'accent' },
+  released: { label: 'Released', variant: 'success' },
+  refunded: { label: 'Refunded', variant: 'secondary' },
+  cancelled: { label: 'Cancelled', variant: 'gray' },
+};
+
+export const escrowStatusLabel = (value) =>
+  escrowStatusMeta[value]?.label || value || 'Unknown';
+
+export const escrowStatusVariant = (value) =>
+  escrowStatusMeta[value]?.variant || 'gray';
+
+export const escrowRoleLabel = (role) => {
+  if (role === 'funder') return 'Funder';
+  if (role === 'beneficiary') return 'Beneficiary';
+  return 'Participant';
+};
+
+export const paymentErrorMessage = (error) => {
+  if (!error) return 'Something went wrong. Please try again.';
+
+  if (error.status === 401 || error.status === 419) {
+    return 'Your session has expired. Please sign in again.';
+  }
+
+  if (error.status === 403) {
+    return 'You are not authorized to perform this simulated financial action.';
+  }
+
+  if (error.status === 409) {
+    return 'This request was already processed with a different amount. Refresh and try again.';
+  }
+
+  return error.message || 'Unable to complete the request. Please try again.';
+};
+
+export const paymentFieldErrors = (error) => {
+  const errors = error?.errors || {};
+
+  return Object.fromEntries(
+    Object.entries(errors).map(([field, messages]) => [
+      field,
+      Array.isArray(messages) ? messages[0] : String(messages),
+    ]),
+  );
+};
+
+export const makeIdempotencyKey = () => {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+
+  return `sim-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+};
+
+export const escrowFlowSteps = (escrow) => {
+  if (!escrow) return [];
+
+  const status = escrow.status;
+  const funded = ['funded', 'release_requested', 'released', 'refunded'].includes(status);
+  const requested = ['release_requested', 'released'].includes(status);
+  const released = status === 'released';
+  const refunded = status === 'refunded';
+  const cancelled = status === 'cancelled';
+
+  if (refunded) {
+    return [
+      { step: 'accepted', label: 'Deal accepted', completed: true },
+      { step: 'funded', label: 'Escrow funded', completed: true },
+      { step: 'refunded', label: 'Escrow refunded to funder', completed: true },
+    ];
+  }
+
+  if (cancelled) {
+    return [
+      { step: 'accepted', label: 'Deal accepted', completed: true },
+      { step: 'cancelled', label: 'Escrow cancelled before funding', completed: true },
+    ];
+  }
+
+  return [
+    { step: 'accepted', label: 'Deal accepted', completed: true },
+    { step: 'funded', label: 'Funds reserved in simulated escrow', completed: funded },
+    { step: 'requested', label: 'Beneficiary requests release', completed: requested },
+    { step: 'released', label: 'Funder approves simulated release', completed: released },
+  ];
+};
