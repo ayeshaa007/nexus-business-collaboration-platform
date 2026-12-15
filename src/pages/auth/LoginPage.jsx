@@ -22,6 +22,24 @@ export const LoginPage = () => {
     setIsLoading(true);
     try {
       const loggedInUser = await login(email, password, role);
+
+      // If the user previously opened a verification link while signed out,
+      // resume that link now that a session exists.
+      let pendingVerificationUrl = null;
+      try {
+        pendingVerificationUrl = sessionStorage.getItem('nexus.pendingEmailVerificationUrl');
+        if (pendingVerificationUrl) {
+          sessionStorage.removeItem('nexus.pendingEmailVerificationUrl');
+        }
+      } catch {
+        pendingVerificationUrl = null;
+      }
+
+      if (pendingVerificationUrl) {
+        navigate(`/verify-email?url=${encodeURIComponent(pendingVerificationUrl)}`);
+        return;
+      }
+
       navigate(dashboardPathForRole(loggedInUser.role));
     } catch (err) {
       setError(err.message);

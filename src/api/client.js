@@ -114,6 +114,43 @@ async function request(path, { method = 'GET', body, retryOnCsrfFailure = true, 
   return json;
 }
 
+async function requestAbsolute(url) {
+  let response;
+
+  try {
+    response = await fetch(url, {
+      method: 'GET',
+      credentials: 'include',
+      headers: { Accept: 'application/json' },
+      cache: 'no-store',
+    });
+  } catch {
+    throw new ApiError('Unable to reach the server. Please try again.', 0);
+  }
+
+  const text = await response.text();
+  let json = null;
+
+  if (text) {
+    try {
+      json = JSON.parse(text);
+    } catch {
+      json = null;
+    }
+  }
+
+  if (!response.ok) {
+    throw new ApiError(
+      json?.message || `Request failed with status ${response.status}.`,
+      response.status,
+      json?.errors || {},
+      json?.meta?.retry_after ?? response.headers.get('Retry-After') ?? null,
+    );
+  }
+
+  return json;
+}
+
 function parseFilename(disposition) {
   if (!disposition) return null;
 
@@ -132,6 +169,7 @@ function parseFilename(disposition) {
 
 export const api = {
   get: async (path, options = {}) => (await request(path, options))?.data ?? null,
+  getAbsolute: async (url) => (await requestAbsolute(url))?.data ?? null,
   getPage: async (path, options = {}) => {
     const json = await request(path, options);
     return {

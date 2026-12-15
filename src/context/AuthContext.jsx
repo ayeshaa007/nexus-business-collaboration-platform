@@ -56,8 +56,32 @@ export const AuthProvider = ({ children }) => {
         role,
       });
       setUser(normalizeUser(registeredUser));
-      toast.success('Account created successfully!');
+      toast.success('Account created. Please verify your email address.');
       return registeredUser;
+    } catch (error) {
+      toast.error(error.message);
+      throw error;
+    }
+  }, []);
+
+  const resendVerificationEmail = useCallback(async () => {
+    try {
+      await authApi.resendVerificationEmail();
+      toast.success('Verification email sent. Check your inbox.');
+    } catch (error) {
+      toast.error(error.message);
+      throw error;
+    }
+  }, []);
+
+  const verifyEmail = useCallback(async (signedUrl) => {
+    try {
+      await authApi.verifyEmail(signedUrl);
+      const refreshedUser = await authApi.me();
+      const normalized = normalizeUser(refreshedUser);
+      setUser(normalized);
+      toast.success('Email verified successfully.');
+      return normalized;
     } catch (error) {
       toast.error(error.message);
       throw error;
@@ -118,6 +142,8 @@ export const AuthProvider = ({ children }) => {
     user,
     login,
     register,
+    resendVerificationEmail,
+    verifyEmail,
     logout,
     forgotPassword,
     resetPassword,

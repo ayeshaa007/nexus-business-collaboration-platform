@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { Outlet, Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { EmailVerificationBanner } from '../auth/EmailVerificationBanner';
 import { Navbar } from './Navbar';
 import { Sidebar } from './Sidebar';
 
@@ -39,6 +40,7 @@ export const DashboardLayout = () => {
         <main ref={mainRef} className="flex-1 overflow-y-auto p-6">
           <ScrollToTop scrollRef={mainRef} />
           <div className="max-w-7xl mx-auto">
+            <EmailVerificationBanner />
             <Outlet />
           </div>
         </main>

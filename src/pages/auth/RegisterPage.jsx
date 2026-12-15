@@ -54,6 +54,9 @@ export const RegisterPage = () => {
         <p className="mt-2 text-center text-sm text-gray-600">
           Join Business Nexus to connect with partners
         </p>
+        <p className="mt-1 text-center text-xs text-gray-500">
+          We will email you a verification link. Sensitive actions are available after you verify.
+        </p>
       </div>
 
       <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md">
