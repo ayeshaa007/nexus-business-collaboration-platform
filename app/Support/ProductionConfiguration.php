@@ -1,0 +1,118 @@
+<?php
+
+namespace App\Support;
+
+/**
+ * Production security posture checks.
+ *
+ * These checks are intentionally explicit and conservative. They are used by
+ * the `security:check` deployment command and by the runtime middleware that
+ * refuses to serve API traffic when a fatal misconfiguration is detected.
+ */
+final class ProductionConfiguration
+{
+    public static function isProduction(): bool
+    {
+        return config('app.env') === 'production';
+    }
+
+    /**
+     * All production hardening issues for the current configuration.
+     *
+     * @return list<string>
+     */
+    public static function issues(): array
+    {
+        $issues = [];
+
+        if (config('app.debug')) {
+            $issues[] = 'APP_DEBUG must be false.';
+        }
+
+        if (! config('session.secure')) {
+            $issues[] = 'SESSION_SECURE_COOKIE must be true so session cookies are HTTPS-only.';
+        }
+
+        if (! config('session.encrypt')) {
+            $issues[] = 'SESSION_ENCRYPT must be true so session payloads are encrypted.';
+        }
+
+        if (! config('session.http_only', true)) {
+            $issues[] = 'SESSION_HTTP_ONLY must be true so JavaScript cannot read the session cookie.';
+        }
+
+        if (strtolower((string) config('session.same_site', 'lax')) === 'none' && ! config('session.secure')) {
+            $issues[] = 'SameSite=None requires SESSION_SECURE_COOKIE=true.';
+        }
+
+        if (! str_starts_with((string) config('app.url'), 'https://')) {
+            $issues[] = 'APP_URL must use https:// in production.';
+        }
+
+        $origins = array_map('strval', (array) config('cors.allowed_origins', []));
+
+        if ($origins === [] || in_array('*', $origins, true)) {
+            $issues[] = 'CORS_ALLOWED_ORIGINS must list explicit HTTPS origins (no wildcard).';
+        }
+
+        foreach ($origins as $origin) {
+            if (self::isLocalHost($origin)) {
+                $issues[] = 'CORS_ALLOWED_ORIGINS must not contain local development origins.';
+                break;
+            }
+        }
+
+        $stateful = array_map('strval', (array) config('sanctum.stateful', []));
+
+        if ($stateful === [] || in_array('*', $stateful, true)) {
+            $issues[] = 'SANCTUM_STATEFUL_DOMAINS must list explicit SPA domains (no wildcard).';
+        }
+
+        foreach ($stateful as $domain) {
+            if (self::isLocalHost($domain)) {
+                $issues[] = 'SANCTUM_STATEFUL_DOMAINS must not contain local development hosts.';
+                break;
+            }
+        }
+
+        return array_values(array_unique($issues));
+    }
+
+    /**
+     * Issues severe enough to stop serving API traffic entirely.
+     *
+     * @return list<string>
+     */
+    public static function blockingIssues(): array
+    {
+        if (! self::isProduction()) {
+            return [];
+        }
+
+        $issues = [];
+
+        if (config('app.debug')) {
+            $issues[] = 'APP_DEBUG must be false.';
+        }
+
+        if (in_array('*', (array) config('cors.allowed_origins', []), true)) {
+            $issues[] = 'Credentialed CORS requests must not allow every origin.';
+        }
+
+        if (in_array('*', (array) config('sanctum.stateful', []), true)) {
+            $issues[] = 'Sanctum stateful authentication must not allow every domain.';
+        }
+
+        return $issues;
+    }
+
+    private static function isLocalHost(string $value): bool
+    {
+        $host = parse_url(
+            str_contains($value, '://') ? $value : 'http://'.$value,
+            PHP_URL_HOST,
+        );
+
+        return in_array($host, ['localhost', '127.0.0.1', '::1'], true);
+    }
+}

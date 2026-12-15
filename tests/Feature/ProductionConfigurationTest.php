@@ -1,0 +1,88 @@
+<?php
+
+namespace Tests\Feature;
+
+use Tests\TestCase;
+
+class ProductionConfigurationTest extends TestCase
+{
+    /**
+     * @return array<string, mixed>
+     */
+    private function safeProductionConfig(): array
+    {
+        return [
+            'app.env' => 'production',
+            'app.debug' => false,
+            'app.url' => 'https://api.example.com',
+            'session.secure' => true,
+            'session.encrypt' => true,
+            'session.http_only' => true,
+            'session.same_site' => 'lax',
+            'cors.allowed_origins' => ['https://app.example.com'],
+            'sanctum.stateful' => ['app.example.com'],
+        ];
+    }
+
+    public function test_api_requests_are_blocked_when_production_debug_is_enabled(): void
+    {
+        config([
+            'app.env' => 'production',
+            'app.debug' => true,
+            'cors.allowed_origins' => ['https://app.example.com'],
+            'sanctum.stateful' => ['app.example.com'],
+        ]);
+
+        $response = $this->getJson('/api/v1/health');
+
+        $response->assertStatus(503)
+            ->assertJsonPath('success', false)
+            ->assertJsonPath('message', 'Service is temporarily unavailable due to a configuration error.')
+            ->assertJsonStructure(['meta' => ['request_id']]);
+
+        $this->assertNotEmpty($response->headers->get('X-Request-Id'));
+    }
+
+    public function test_api_requests_are_served_when_production_configuration_is_safe(): void
+    {
+        config($this->safeProductionConfig());
+
+        $this->getJson('/api/v1/health')
+            ->assertOk()
+            ->assertJsonPath('success', true);
+    }
+
+    public function test_security_check_fails_with_unsafe_production_debug(): void
+    {
+        config($this->safeProductionConfig());
+        config(['app.debug' => true]);
+
+        $this->artisan('security:check')
+            ->expectsOutputToContain('APP_DEBUG must be false.')
+            ->assertExitCode(1);
+    }
+
+    public function test_security_check_passes_with_safe_production_configuration(): void
+    {
+        config($this->safeProductionConfig());
+
+        $this->artisan('security:check')
+            ->expectsOutput('Production security configuration looks safe.')
+            ->assertExitCode(0);
+    }
+
+    public function test_security_check_is_advisory_outside_production(): void
+    {
+        config(['app.env' => 'testing']);
+
+        $this->artisan('security:check')
+            ->assertExitCode(0);
+    }
+
+    public function test_local_development_is_not_blocked_by_the_guard(): void
+    {
+        config(['app.env' => 'local', 'app.debug' => true]);
+
+        $this->getJson('/api/v1/health')->assertOk();
+    }
+}

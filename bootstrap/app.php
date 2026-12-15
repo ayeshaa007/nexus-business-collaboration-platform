@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\EnsureProductionConfigurationIsSafe;
 use App\Http\Middleware\EnsureUserHasRole;
 use App\Http\Responses\ApiResponse;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -10,11 +11,19 @@ use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\Response as HttpResponse;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Symfony\Component\HttpKernel\Exception\MethodNotAllowedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+
+// Exception details are only allowed when the app is explicitly running in
+// local development with debugging enabled. A production deploy that leaves
+// APP_DEBUG=true must not leak internals to API clients.
+$allowDebugDetails = static fn (): bool => (bool) config('app.debug')
+    && config('app.env') === 'local';
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -26,11 +35,12 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->statefulApi();
         $middleware->throttleApi();
+        $middleware->api(prepend: [EnsureProductionConfigurationIsSafe::class]);
         $middleware->alias([
             'role' => EnsureUserHasRole::class,
         ]);
     })
-    ->withExceptions(function (Exceptions $exceptions): void {
+    ->withExceptions(function (Exceptions $exceptions) use ($allowDebugDetails): void {
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
         );
@@ -96,27 +106,63 @@ return Application::configure(basePath: dirname(__DIR__))
             ])->withHeaders($exception->getHeaders());
         });
 
-        $exceptions->render(function (HttpExceptionInterface $exception, Request $request) {
+        $exceptions->render(function (HttpExceptionInterface $exception, Request $request) use ($allowDebugDetails) {
             if (! $request->is('api/*')) {
                 return null;
             }
 
             $status = $exception->getStatusCode();
+            $isServerError = $status >= 500;
+
             $message = $exception->getMessage() !== ''
                 ? $exception->getMessage()
                 : (HttpResponse::$statusTexts[$status] ?? 'Request failed.');
 
-            return ApiResponse::error($message, $status);
+            $meta = [];
+            $headers = [];
+
+            if ($isServerError) {
+                $requestId = (string) Str::uuid();
+                $meta['request_id'] = $requestId;
+                $headers['X-Request-Id'] = $requestId;
+
+                Log::error('API HTTP server exception.', [
+                    'request_id' => $requestId,
+                    'status' => $status,
+                    'exception' => $exception::class,
+                    'message' => $exception->getMessage(),
+                    'method' => $request->method(),
+                    'path' => $request->path(),
+                ]);
+
+                if (! $allowDebugDetails()) {
+                    $message = 'An unexpected error occurred.';
+                }
+            }
+
+            return ApiResponse::error($message, $status, [], $meta)->withHeaders($headers);
         });
 
-        $exceptions->render(function (Throwable $exception, Request $request) {
+        $exceptions->render(function (Throwable $exception, Request $request) use ($allowDebugDetails) {
             if (! $request->is('api/*')) {
                 return null;
             }
 
+            $requestId = (string) Str::uuid();
+
+            Log::error('Unhandled API exception.', [
+                'request_id' => $requestId,
+                'exception' => $exception::class,
+                'message' => $exception->getMessage(),
+                'method' => $request->method(),
+                'path' => $request->path(),
+            ]);
+
             return ApiResponse::error(
-                config('app.debug') ? $exception->getMessage() : 'An unexpected error occurred.',
+                $allowDebugDetails() ? $exception->getMessage() : 'An unexpected error occurred.',
                 500,
-            );
+                [],
+                ['request_id' => $requestId],
+            )->withHeaders(['X-Request-Id' => $requestId]);
         });
     })->create();
