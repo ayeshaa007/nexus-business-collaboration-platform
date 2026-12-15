@@ -21,6 +21,13 @@ use Illuminate\Support\Str;
 
 class AuthController extends Controller
 {
+    /**
+     * A valid bcrypt hash used only to keep the work done for unknown accounts
+     * comparable to the work done for a real account with a wrong password.
+     * The plaintext is irrelevant and never matches a submitted password.
+     */
+    private const DUMMY_PASSWORD_HASH = '$2y$12$zNDQfN6vBLj.UCsMxiWW0eDhIitQ.udIGYVB7SXPhY7ch9zpx33wG';
+
     public function register(RegisterRequest $request): JsonResponse
     {
         $data = $request->validated();
@@ -54,8 +61,15 @@ class AuthController extends Controller
 
         $user = User::query()->where('email', $data['email'])->first();
 
-        // Hash::check runs even conceptually in constant-ish time; avoid revealing which field failed.
-        if (! $user || ! Hash::check($data['password'], $user->password)) {
+        // Always perform a full password hash comparison, even when the email
+        // does not exist. Comparing against a pre-computed dummy hash removes
+        // the obvious short-circuit that made registered addresses measurable
+        // by response timing. This is not a claim of mathematically constant
+        // time, only the removal of the enumeration shortcut.
+        $passwordHash = $user?->password ?? self::DUMMY_PASSWORD_HASH;
+        $passwordMatches = Hash::check($data['password'], $passwordHash);
+
+        if (! $user || ! $passwordMatches) {
             return ApiResponse::error('The provided credentials are incorrect.', 422);
         }
 
