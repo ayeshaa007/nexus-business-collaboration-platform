@@ -181,6 +181,12 @@ class DemoUserSeeder extends Seeder
                 return;
             }
 
+            // Local demo accounts must stay usable while sensitive routes
+            // require a verified email. This only runs in the local environment.
+            if (! $existing->hasVerifiedEmail()) {
+                $existing->forceFill(['email_verified_at' => now()])->save();
+            }
+
             if ($user['role'] === UserRole::Entrepreneur) {
                 $existing->entrepreneurProfile()->firstOrCreate([], $profile);
             } else {
@@ -199,7 +205,10 @@ class DemoUserSeeder extends Seeder
             'password' => 'password123',
         ]);
 
-        $created->forceFill(['public_id' => $publicId])->save();
+        $created->forceFill([
+            'public_id' => $publicId,
+            'email_verified_at' => now(),
+        ])->save();
 
         if ($created->role === UserRole::Entrepreneur) {
             $created->entrepreneurProfile()->create($profile);

@@ -13,6 +13,7 @@ use App\Http\Controllers\Api\V1\DirectoryController;
 use App\Http\Controllers\Api\V1\DocumentActivityController;
 use App\Http\Controllers\Api\V1\DocumentController;
 use App\Http\Controllers\Api\V1\DocumentShareController;
+use App\Http\Controllers\Api\V1\EmailVerificationController;
 use App\Http\Controllers\Api\V1\HealthController;
 use App\Http\Controllers\Api\V1\MeetingActivityController;
 use App\Http\Controllers\Api\V1\MeetingController;
@@ -46,6 +47,13 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
             ->name('password.reset');
 
         Route::middleware('auth:sanctum')->group(function (): void {
+            Route::get('email/verify/{id}/{hash}', [EmailVerificationController::class, 'verify'])
+                ->middleware(['signed', 'throttle:auth'])
+                ->name('email.verify');
+            Route::post('email/verification-notification', [EmailVerificationController::class, 'resend'])
+                ->middleware('throttle:auth')
+                ->name('email.resend');
+
             Route::get('me', [AuthController::class, 'me'])->name('me');
             Route::post('logout', [AuthController::class, 'logout'])->name('logout');
         });
@@ -61,8 +69,10 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
         Route::get('collaboration-requests', [CollaborationRequestController::class, 'index'])
             ->name('collaboration-requests.index');
         Route::post('collaboration-requests', [CollaborationRequestController::class, 'store'])
+            ->middleware('verified')
             ->name('collaboration-requests.store');
         Route::patch('collaboration-requests/{collaborationRequest:public_id}', [CollaborationRequestController::class, 'update'])
+            ->middleware('verified')
             ->name('collaboration-requests.update');
 
         Route::get('notifications', [NotificationController::class, 'index'])->name('notifications.index');
@@ -72,7 +82,9 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
             ->name('notifications.read');
 
         Route::get('conversations', [ConversationController::class, 'index'])->name('conversations.index');
-        Route::post('conversations', [ConversationController::class, 'store'])->name('conversations.store');
+        Route::post('conversations', [ConversationController::class, 'store'])
+            ->middleware('verified')
+            ->name('conversations.store');
         Route::get('conversations/{conversation:public_id}', [ConversationController::class, 'show'])
             ->name('conversations.show');
         Route::patch('conversations/{conversation:public_id}/read', [ConversationController::class, 'markRead'])
@@ -80,66 +92,90 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
         Route::get('conversations/{conversation:public_id}/messages', [MessageController::class, 'index'])
             ->name('conversations.messages.index');
         Route::post('conversations/{conversation:public_id}/messages', [MessageController::class, 'store'])
+            ->middleware('verified')
             ->name('conversations.messages.store');
 
         Route::get('documents', [DocumentController::class, 'index'])->name('documents.index');
-        Route::post('documents', [DocumentController::class, 'store'])->name('documents.store');
+        Route::post('documents', [DocumentController::class, 'store'])
+            ->middleware('verified')
+            ->name('documents.store');
         Route::get('documents/{document:public_id}', [DocumentController::class, 'show'])
             ->name('documents.show');
         Route::get('documents/{document:public_id}/download', [DocumentController::class, 'download'])
             ->name('documents.download');
         Route::delete('documents/{document:public_id}', [DocumentController::class, 'destroy'])
+            ->middleware('verified')
             ->name('documents.destroy');
 
         Route::get('documents/{document:public_id}/shares', [DocumentShareController::class, 'index'])
             ->name('documents.shares.index');
         Route::post('documents/{document:public_id}/shares', [DocumentShareController::class, 'store'])
+            ->middleware('verified')
             ->name('documents.shares.store');
         Route::delete('documents/{document:public_id}/shares/{share:public_id}', [DocumentShareController::class, 'destroy'])
+            ->middleware('verified')
             ->name('documents.shares.destroy');
 
         Route::get('documents/{document:public_id}/activity', [DocumentActivityController::class, 'index'])
             ->name('documents.activity.index');
 
         Route::get('deals', [DealController::class, 'index'])->name('deals.index');
-        Route::post('deals', [DealController::class, 'store'])->name('deals.store');
+        Route::post('deals', [DealController::class, 'store'])
+            ->middleware('verified')
+            ->name('deals.store');
         Route::get('deals/{deal:public_id}', [DealController::class, 'show'])->name('deals.show');
-        Route::patch('deals/{deal:public_id}', [DealController::class, 'update'])->name('deals.update');
+        Route::patch('deals/{deal:public_id}', [DealController::class, 'update'])
+            ->middleware('verified')
+            ->name('deals.update');
         Route::patch('deals/{deal:public_id}/status', [DealController::class, 'transition'])
+            ->middleware('verified')
             ->name('deals.status');
         Route::get('deals/{deal:public_id}/activity', [DealActivityController::class, 'index'])
             ->name('deals.activity.index');
         Route::get('deals/{deal:public_id}/documents', [DealDocumentController::class, 'index'])
             ->name('deals.documents.index');
         Route::post('deals/{deal:public_id}/documents', [DealDocumentController::class, 'store'])
+            ->middleware('verified')
             ->name('deals.documents.store');
         Route::delete('deals/{deal:public_id}/documents/{document:public_id}', [DealDocumentController::class, 'destroy'])
+            ->middleware('verified')
             ->name('deals.documents.destroy');
 
         Route::get('meetings', [MeetingController::class, 'index'])->name('meetings.index');
-        Route::post('meetings', [MeetingController::class, 'store'])->name('meetings.store');
+        Route::post('meetings', [MeetingController::class, 'store'])
+            ->middleware('verified')
+            ->name('meetings.store');
         Route::get('meetings/{meeting:public_id}', [MeetingController::class, 'show'])->name('meetings.show');
-        Route::patch('meetings/{meeting:public_id}', [MeetingController::class, 'update'])->name('meetings.update');
+        Route::patch('meetings/{meeting:public_id}', [MeetingController::class, 'update'])
+            ->middleware('verified')
+            ->name('meetings.update');
         Route::patch('meetings/{meeting:public_id}/cancel', [MeetingController::class, 'cancel'])
+            ->middleware('verified')
             ->name('meetings.cancel');
         Route::patch('meetings/{meeting:public_id}/complete', [MeetingController::class, 'complete'])
+            ->middleware('verified')
             ->name('meetings.complete');
         Route::get('meetings/{meeting:public_id}/participants', [MeetingParticipantController::class, 'index'])
             ->name('meetings.participants.index');
         Route::post('meetings/{meeting:public_id}/participants', [MeetingParticipantController::class, 'store'])
+            ->middleware('verified')
             ->name('meetings.participants.store');
         Route::delete('meetings/{meeting:public_id}/participants/{user:public_id}', [MeetingParticipantController::class, 'destroy'])
+            ->middleware('verified')
             ->name('meetings.participants.destroy');
         Route::get('meetings/{meeting:public_id}/activity', [MeetingActivityController::class, 'index'])
             ->name('meetings.activity.index');
         Route::get('meetings/{meeting:public_id}/room', [MeetingRoomController::class, 'show'])
             ->name('meetings.room.show');
         Route::post('meetings/{meeting:public_id}/room/start', [MeetingRoomController::class, 'start'])
+            ->middleware('verified')
             ->name('meetings.room.start');
         Route::post('meetings/{meeting:public_id}/room/join', [MeetingRoomController::class, 'join'])
+            ->middleware('verified')
             ->name('meetings.room.join');
 
         Route::prefix('meeting-rooms/{room:public_id}')
+            ->middleware('verified')
             ->name('meeting-rooms.')
             ->group(function (): void {
                 Route::post('heartbeat', [MeetingRoomSessionController::class, 'heartbeat'])
@@ -161,14 +197,17 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
         Route::get('meeting-invitations', [MeetingInvitationController::class, 'index'])
             ->name('meeting-invitations.index');
         Route::patch('meetings/{meeting:public_id}/invitation', [MeetingInvitationController::class, 'respond'])
+            ->middleware('verified')
             ->name('meetings.invitation.respond');
 
         Route::get('wallet', [WalletController::class, 'show'])->name('wallet.show');
         Route::get('wallet/transactions', [WalletController::class, 'transactions'])
             ->name('wallet.transactions.index');
         Route::post('wallet/deposits', [WalletController::class, 'deposit'])
+            ->middleware('verified')
             ->name('wallet.deposits.store');
         Route::post('wallet/withdrawals', [WalletController::class, 'withdraw'])
+            ->middleware('verified')
             ->name('wallet.withdrawals.store');
 
         Route::get('escrows', [DealEscrowController::class, 'index'])->name('escrows.index');
@@ -177,16 +216,22 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
         Route::get('escrows/{escrow:public_id}/activity', [DealEscrowController::class, 'activity'])
             ->name('escrows.activity.index');
         Route::post('escrows/{escrow:public_id}/fund', [DealEscrowController::class, 'fund'])
+            ->middleware('verified')
             ->name('escrows.fund');
         Route::post('escrows/{escrow:public_id}/request-release', [DealEscrowController::class, 'requestRelease'])
+            ->middleware('verified')
             ->name('escrows.request-release');
         Route::post('escrows/{escrow:public_id}/release', [DealEscrowController::class, 'release'])
+            ->middleware('verified')
             ->name('escrows.release');
         Route::post('escrows/{escrow:public_id}/refund', [DealEscrowController::class, 'refund'])
+            ->middleware('verified')
             ->name('escrows.refund');
         Route::post('escrows/{escrow:public_id}/cancel', [DealEscrowController::class, 'cancel'])
+            ->middleware('verified')
             ->name('escrows.cancel');
         Route::post('deals/{deal:public_id}/escrow', [DealEscrowController::class, 'store'])
+            ->middleware('verified')
             ->name('deals.escrow.store');
     });
 

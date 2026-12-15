@@ -4,9 +4,11 @@ namespace App\Providers;
 
 use App\Models\User;
 use Illuminate\Auth\Notifications\ResetPassword;
+use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
 
@@ -62,6 +64,24 @@ class AppServiceProvider extends ServiceProvider
             return rtrim((string) config('app.frontend_url'), '/').'/reset-password?'.http_build_query([
                 'token' => $token,
                 'email' => $user->email,
+            ]);
+        });
+
+        // Verification emails open the SPA. The signed API URL travels inside
+        // the SPA link so the frontend can call the authenticated endpoint
+        // without the backend needing to sign a frontend URL.
+        VerifyEmail::createUrlUsing(function (User $user): string {
+            $signedApiUrl = URL::temporarySignedRoute(
+                'api.v1.auth.email.verify',
+                now()->addMinutes((int) config('auth.verification.expire', 60)),
+                [
+                    'id' => $user->getKey(),
+                    'hash' => sha1($user->getEmailForVerification()),
+                ],
+            );
+
+            return rtrim((string) config('app.frontend_url'), '/').'/verify-email?'.http_build_query([
+                'url' => $signedApiUrl,
             ]);
         });
     }

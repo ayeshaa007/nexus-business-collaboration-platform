@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Str;
+use Throwable;
 
 class AuthController extends Controller
 {
@@ -48,9 +49,17 @@ class AuthController extends Controller
 
         $this->establishSession($request, $user);
 
+        try {
+            $user->sendEmailVerificationNotification();
+        } catch (Throwable $exception) {
+            // Never lose a successfully created account because the mail
+            // transport is unavailable; the user can request a resend later.
+            report($exception);
+        }
+
         return ApiResponse::success(
             new UserResource($user->loadProfile()),
-            'Account created successfully.',
+            'Account created successfully. Please verify your email address.',
             201,
         );
     }
