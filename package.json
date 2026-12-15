@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test tests/throttling.test.js tests/security-ui.test.js tests/email-verification.test.js"
+    "test": "node --test tests/throttling.test.js tests/security-ui.test.js tests/email-verification.test.js tests/deployment-config.test.js"
   },
   "dependencies": {
     "date-fns": "^3.6.0",

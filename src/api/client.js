@@ -1,5 +1,15 @@
-const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(/\/+$/, '');
+const API_BASE_URL = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
 const API_PREFIX = '/api/v1';
+
+if (!API_BASE_URL) {
+  // Fail loudly instead of silently talking to the developer's local API.
+  // Local development gets VITE_API_URL from .env.development; production
+  // builds get it from the deployment environment (and vite.config.js
+  // refuses to build without it).
+  throw new Error(
+    'VITE_API_URL is not configured. Set VITE_API_URL to the API origin before starting or building the frontend.',
+  );
+}
 
 export class ApiError extends Error {
   constructor(message, status = 0, errors = {}, retryAfter = null) {

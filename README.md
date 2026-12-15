@@ -50,10 +50,26 @@ npm run dev
 
 ### Build for Production
 
+Production builds must be told where the deployed API lives. The build fails
+when `VITE_API_URL` is missing or points at a local development host, so a
+`localhost` API URL can never be baked into a release bundle.
+
 ```bash
-npm run build
+# macOS / Linux
+VITE_API_URL=https://<your-api-domain> npm run build
+
+# Windows PowerShell
+$env:VITE_API_URL="https://<your-api-domain>"; npm run build
+
 npm run preview
 ```
+
+`npm run build` writes generated assets to `dist/`. That directory is produced
+by the build and is no longer tracked by Git.
+
+`npm run dev` reads `VITE_API_URL` from `.env.development`
+(`http://localhost:8000` by default). Override it in `.env.local` when your API
+runs elsewhere.
 
 ---
 
@@ -225,13 +241,19 @@ vercel --prod
 
 Or connect your GitHub repo to [vercel.com](https://vercel.com) and it deploys automatically on every push.
 
-Add this `vercel.json` to handle client-side routing:
+`vercel.json` pins the build command (`npm run build`), the output directory
+(`dist`) and the SPA fallback, so the deployment does not depend on committed
+build output.
 
-```json
-{
-  "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]
-}
+Before deploying, add the API origin as a Vercel environment variable for the
+Production (and Preview) environments:
+
 ```
+VITE_API_URL = https://<your-api-domain>
+```
+
+Use your real API domain. Do not set it to `localhost`; the build rejects
+loopback URLs.
 
 ---
 
