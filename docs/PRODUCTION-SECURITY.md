@@ -43,6 +43,57 @@ log rather than delivered. Configure a real mail transport (for example SMTP or
 a transactional email provider) before relying on verification emails in
 production.
 
+## Scheduler (meeting reminders)
+
+`routes/console.php` schedules `meetings:send-reminders --minutes=60` every
+five minutes with `withoutOverlapping()`. In-app meeting reminders are only
+created when the scheduler runs, so production needs a cron entry:
+
+```cron
+* * * * * cd /path/to/nexus-platform-api && php artisan schedule:run >> /dev/null 2>&1
+```
+
+`withoutOverlapping()` stores a lock in the configured cache store, so
+`CACHE_STORE` must point at shared, persistent storage (the default is the
+`database` store; the cache table migration must be applied). A per-minute cron
+is still required even though the task itself runs every five minutes.
+
+## Queue workers
+
+No application job, listener or notification currently implements
+`ShouldQueue`, so verification and reminder emails are sent synchronously and a
+queue worker is not required for the current feature set. `QUEUE_CONNECTION`
+defaults to `database`; if queued work is introduced later, also run:
+
+```bash
+php artisan queue:work --tries=3
+```
+
+under a process supervisor (systemd, Supervisor, or the platform's worker
+process type), and apply the jobs-table migration. Keep in mind that synchronous
+mail makes registration latency depend on the mail provider.
+
+## Storage and backups
+
+Uploaded documents are written to the private `local` disk
+(`storage/app/private`) by `DocumentController`, independently of
+`FILESYSTEM_DISK`. Downloads are streamed through an authenticated,
+authorised controller action, so `php artisan storage:link` is not required
+for documents.
+
+Requirements:
+
+- The PHP process must be able to write to `storage/` and `bootstrap/cache/`.
+- `storage/app/private` holds user documents that cannot be regenerated. Back
+  it up together with the database, and verify restores periodically.
+- Back up the database (including `sessions`, `cache`, `jobs`, wallet, escrow
+  and ledger tables) and keep backups encrypted and access-controlled.
+- Store `.env`-equivalent secrets in the platform's secret manager, not in the
+  repository or a world-readable file on the server.
+- If documents should live in object storage, change the disk used by the
+  document controller deliberately; setting `FILESYSTEM_DISK=s3` alone does not
+  move existing uploads.
+
 ## Production safety checks
 
 Run the deployment check before starting or releasing the application:
@@ -73,9 +124,15 @@ maintenance and migration commands are not affected by this runtime guard.
 ## Deployment sequence notes
 
 1. Set the production environment variables above.
-2. Run `php artisan config:cache` (after setting a valid `APP_KEY`).
-3. Run `php artisan migrate --force` if migrations are pending.
-4. Run `php artisan security:check`.
-5. Start/reload the application.
+2. Install dependencies without dev packages:
+   `composer install --no-dev --optimize-autoloader`.
+3. Run `php artisan config:cache` (after setting a valid `APP_KEY`). Repeat this
+   step whenever environment values change; cached configuration ignores later
+   `.env` edits. Use `php artisan config:clear` while debugging.
+4. Run `php artisan migrate --force` if migrations are pending.
+5. Run `php artisan security:check` and stop the release if it exits non-zero.
+6. Ensure the scheduler cron entry is installed and, if queued work exists,
+   that queue workers are running.
+7. Start or reload the application and verify `/api/v1/health`.
 
 Do not run `php artisan migrate:fresh`, `db:wipe` or seeders in production.
