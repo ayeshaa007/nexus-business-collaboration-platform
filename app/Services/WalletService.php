@@ -24,14 +24,23 @@ class WalletService
     {
         $this->assertEligible($user);
 
-        return DB::transaction(function () use ($user, $currency): Wallet {
+        return $this->lockOrCreateWalletForUser((int) $user->id, $currency->value);
+    }
+
+    /**
+     * Return the user's wallet, creating it when absent. The user row lock
+     * serialises creation across all wallet provisioning paths.
+     */
+    public function lockOrCreateWalletForUser(int $userId, string $currency): Wallet
+    {
+        return DB::transaction(function () use ($userId, $currency): Wallet {
             // Serialise wallet creation for this user to avoid duplicate rows.
-            User::query()->whereKey($user->id)->lockForUpdate()->first();
+            User::query()->whereKey($userId)->lockForUpdate()->first();
 
             /** @var Wallet|null $wallet */
             $wallet = Wallet::query()
-                ->where('user_id', $user->id)
-                ->where('currency', $currency->value)
+                ->where('user_id', $userId)
+                ->where('currency', $currency)
                 ->lockForUpdate()
                 ->first();
 
@@ -40,7 +49,7 @@ class WalletService
             }
 
             return Wallet::query()->create([
-                'user_id' => $user->id,
+                'user_id' => $userId,
                 'currency' => $currency,
                 'balance_minor' => 0,
                 'reserved_minor' => 0,
@@ -157,6 +166,37 @@ class WalletService
             ->where('currency', $currency)
             ->lockForUpdate()
             ->first();
+    }
+
+    /**
+     * Lock several users' wallets in a canonical order.
+     *
+     * User rows are locked first in ascending user-id order, matching the
+     * serialization used by wallet creation, then existing wallet rows are
+     * locked in ascending user-id order. Missing wallets are returned as null
+     * and must only be created after validation has passed.
+     *
+     * @param  array<int, int>  $userIds
+     * @return array<int, Wallet|null>
+     */
+    public function lockWalletsForUsers(array $userIds, string $currency): array
+    {
+        $userIds = array_values(array_unique(array_map('intval', $userIds)));
+        sort($userIds, SORT_NUMERIC);
+
+        return DB::transaction(function () use ($userIds, $currency): array {
+            foreach ($userIds as $userId) {
+                User::query()->whereKey($userId)->lockForUpdate()->first();
+            }
+
+            $wallets = [];
+
+            foreach ($userIds as $userId) {
+                $wallets[$userId] = $this->lockWalletForUser($userId, $currency);
+            }
+
+            return $wallets;
+        });
     }
 
     private function existingTransaction(

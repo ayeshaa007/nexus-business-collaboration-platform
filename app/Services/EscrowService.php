@@ -250,7 +250,12 @@ class EscrowService
             $locked->loadMissing(['deal', 'funder', 'beneficiary']);
             $this->assertParticipant($locked, $actor);
 
-            $beneficiaryWallet = $this->wallets->lockWalletForUser($locked->beneficiary_id, $locked->currency);
+            $wallets = $this->wallets->lockWalletsForUsers(
+                [$locked->beneficiary_id, $locked->funder_id],
+                $locked->currency,
+            );
+            $beneficiaryWallet = $wallets[$locked->beneficiary_id] ?? null;
+            $funderWallet = $wallets[$locked->funder_id] ?? null;
 
             if (! $locked->isFunder($actor)) {
                 throw new AuthorizationException('Only the funding investor can approve the release.');
@@ -274,8 +279,6 @@ class EscrowService
                 ]);
             }
 
-            $funderWallet = $this->wallets->lockWalletForUser($locked->funder_id, $locked->currency);
-
             if ($funderWallet === null || $funderWallet->reserved_minor < $locked->amount_minor) {
                 throw ValidationException::withMessages([
                     'amount' => 'The reserved simulated funds for this escrow are no longer available.',
@@ -283,11 +286,10 @@ class EscrowService
             }
 
             if ($beneficiaryWallet === null) {
-                $beneficiaryWallet = Wallet::query()->firstOrCreate(
-                    ['user_id' => $locked->beneficiary_id, 'currency' => $locked->currency],
-                    ['balance_minor' => 0, 'reserved_minor' => 0],
+                $beneficiaryWallet = $this->wallets->lockOrCreateWalletForUser(
+                    $locked->beneficiary_id,
+                    $locked->currency,
                 );
-                $beneficiaryWallet = $this->wallets->lockWallet($beneficiaryWallet);
             }
 
             $funderWallet->reserved_minor -= $locked->amount_minor;

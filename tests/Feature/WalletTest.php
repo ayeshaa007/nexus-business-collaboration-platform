@@ -7,7 +7,9 @@ use App\Models\LedgerEntry;
 use App\Models\User;
 use App\Models\Wallet;
 use App\Models\WalletTransaction;
+use App\Services\WalletService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use LogicException;
 use Tests\TestCase;
 
@@ -285,6 +287,82 @@ class WalletTest extends TestCase
             ->assertJsonValidationErrors('currency');
     }
 
+    public function test_multiple_wallet_locks_are_acquired_in_canonical_user_order(): void
+    {
+        $first = User::factory()->entrepreneur()->create();
+        $second = User::factory()->investor()->create();
+        $third = User::factory()->entrepreneur()->create();
+
+        $firstWallet = Wallet::factory()->forUser($first)->create();
+        $secondWallet = Wallet::factory()->forUser($second)->create();
+        $thirdWallet = Wallet::factory()->forUser($third)->create();
+
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+
+        $wallets = app(WalletService::class)->lockWalletsForUsers(
+            [$third->id, $first->id, $second->id, $third->id],
+            'USD',
+        );
+
+        $log = DB::getQueryLog();
+        DB::disableQueryLog();
+
+        $this->assertSame([$first->id, $second->id, $third->id], array_keys($wallets));
+        $this->assertTrue($wallets[$first->id]->is($firstWallet));
+        $this->assertTrue($wallets[$second->id]->is($secondWallet));
+        $this->assertTrue($wallets[$third->id]->is($thirdWallet));
+
+        $this->assertSame(
+            [$first->id, $second->id, $third->id],
+            $this->queryBindingSequence($log, 'from "users" where "users"."id" = ?'),
+        );
+        $this->assertSame(
+            [$first->id, $second->id, $third->id],
+            $this->queryBindingSequence($log, 'from "wallets" where "user_id" = ?'),
+        );
+    }
+
+    public function test_multiple_wallet_locks_do_not_create_missing_wallets(): void
+    {
+        $owner = User::factory()->entrepreneur()->create();
+        $missing = User::factory()->investor()->create();
+        $wallet = Wallet::factory()->forUser($owner)->create();
+
+        $wallets = app(WalletService::class)->lockWalletsForUsers([$missing->id, $owner->id], 'USD');
+
+        $this->assertTrue($wallets[$owner->id]->is($wallet));
+        $this->assertNull($wallets[$missing->id]);
+        $this->assertDatabaseMissing('wallets', ['user_id' => $missing->id]);
+    }
+
+    public function test_wallet_creation_locks_the_user_before_inserting_the_wallet(): void
+    {
+        $user = User::factory()->entrepreneur()->create();
+
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+
+        $wallet = app(WalletService::class)->lockOrCreateWalletForUser($user->id, 'USD');
+
+        $log = DB::getQueryLog();
+        DB::disableQueryLog();
+
+        $userLockIndex = $this->firstQueryIndex(
+            $log,
+            'from "users" where "users"."id" = ?',
+            $user->id,
+        );
+        $walletInsertIndex = $this->firstQueryIndex($log, 'insert into "wallets"');
+
+        $this->assertNotNull($userLockIndex);
+        $this->assertNotNull($walletInsertIndex);
+        $this->assertLessThan($walletInsertIndex, $userLockIndex);
+        $this->assertSame($user->id, $wallet->user_id);
+        $this->assertSame(0, $wallet->balance_minor);
+        $this->assertSame(0, $wallet->reserved_minor);
+    }
+
     public function test_wallet_transactions_are_immutable(): void
     {
         $user = User::factory()->entrepreneur()->create();
@@ -314,6 +392,39 @@ class WalletTest extends TestCase
         } catch (LogicException $exception) {
             $this->assertStringContainsString('immutable', $exception->getMessage());
         }
+    }
+
+    /**
+     * @param  array<int, array{query: string, bindings: array<int, mixed>, time?: float}>  $log
+     * @return list<int>
+     */
+    private function queryBindingSequence(array $log, string $needle): array
+    {
+        return collect($log)
+            ->filter(fn (array $entry): bool => str_contains((string) $entry['query'], $needle))
+            ->map(fn (array $entry): int => (int) ($entry['bindings'][0] ?? 0))
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @param  array<int, array{query: string, bindings: array<int, mixed>, time?: float}>  $log
+     */
+    private function firstQueryIndex(array $log, string $needle, ?int $binding = null): ?int
+    {
+        foreach ($log as $index => $entry) {
+            if (! str_contains((string) $entry['query'], $needle)) {
+                continue;
+            }
+
+            if ($binding !== null && (int) ($entry['bindings'][0] ?? 0) !== $binding) {
+                continue;
+            }
+
+            return $index;
+        }
+
+        return null;
     }
 
     private function assertLedgerBalanced(WalletTransaction $transaction, string $counterAccountKey): void

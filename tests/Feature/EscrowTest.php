@@ -776,6 +776,87 @@ class EscrowTest extends TestCase
         $this->assertSame($snapshot, $this->financialSnapshot($funderWallet));
     }
 
+    public function test_release_creates_a_missing_beneficiary_wallet_in_canonical_lock_order(): void
+    {
+        $investor = User::factory()->investor()->create();
+        $entrepreneur = User::factory()->entrepreneur()->create();
+        $deal = $this->acceptedDealFor($entrepreneur, $investor);
+        $funderWallet = Wallet::factory()->forUser($investor)->withBalance(100_000)->create();
+        $escrowId = $this->createEscrow($entrepreneur, $deal);
+        $this->fund($investor, $escrowId);
+
+        $this->actingAs($entrepreneur)
+            ->postJson("/api/v1/escrows/{$escrowId}/request-release")
+            ->assertOk();
+
+        $this->assertDatabaseMissing('wallets', ['user_id' => $entrepreneur->id]);
+
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+
+        $this->actingAs($investor)
+            ->postJson("/api/v1/escrows/{$escrowId}/release", ['idempotencyKey' => 'canonical-release-key'])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'released');
+
+        $log = DB::getQueryLog();
+        DB::disableQueryLog();
+
+        $this->assertGreaterThan($investor->id, $entrepreneur->id);
+
+        $this->assertSame(
+            [$investor->id, $entrepreneur->id],
+            array_slice($this->queryBindingSequence($log, 'from "users" where "users"."id" = ?'), 0, 2),
+        );
+        $this->assertSame(
+            [$investor->id, $entrepreneur->id],
+            array_slice($this->queryBindingSequence($log, 'from "wallets" where "user_id" = ?'), 0, 2),
+        );
+
+        $beneficiaryUserLockIndex = $this->firstQueryIndex(
+            $log,
+            'from "users" where "users"."id" = ?',
+            $entrepreneur->id,
+        );
+        $walletInsertIndex = $this->firstQueryIndex($log, 'insert into "wallets"');
+
+        $this->assertNotNull($beneficiaryUserLockIndex);
+        $this->assertNotNull($walletInsertIndex);
+        $this->assertLessThan($walletInsertIndex, $beneficiaryUserLockIndex);
+
+        $beneficiaryWallet = Wallet::query()->where('user_id', $entrepreneur->id)->sole();
+        $this->assertSame(100_000, $beneficiaryWallet->balance_minor);
+        $this->assertSame(0, $beneficiaryWallet->reserved_minor);
+        $this->assertSame(0, $funderWallet->fresh()->balance_minor);
+        $this->assertSame(0, $funderWallet->fresh()->reserved_minor);
+
+        $transaction = WalletTransaction::query()
+            ->where('type', WalletTransactionType::EscrowRelease->value)
+            ->firstOrFail();
+        $this->assertLedgerBalanced($transaction, 'escrow:'.$transaction->deal_escrow_id);
+        $this->assertSame(1, WalletTransaction::query()->where('type', 'escrow_release')->count());
+        $this->assertDatabaseCount('ledger_entries', 4);
+    }
+
+    public function test_failed_release_does_not_create_a_beneficiary_wallet(): void
+    {
+        [$deal, $entrepreneur, $investor] = $this->acceptedDeal();
+        $funderWallet = Wallet::factory()->forUser($investor)->withBalance(100_000)->create();
+        $escrowId = $this->createEscrow($entrepreneur, $deal);
+        $this->fund($investor, $escrowId);
+
+        $this->actingAs($investor)
+            ->postJson("/api/v1/escrows/{$escrowId}/release", ['idempotencyKey' => 'failed-release-key'])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('status');
+
+        $this->assertDatabaseMissing('wallets', ['user_id' => $entrepreneur->id]);
+        $this->assertSame(0, $funderWallet->fresh()->balance_minor);
+        $this->assertSame(100_000, $funderWallet->fresh()->reserved_minor);
+        $this->assertSame(1, WalletTransaction::query()->count());
+        $this->assertDatabaseCount('ledger_entries', 2);
+    }
+
     public function test_duplicate_escrow_creation_returns_a_clean_conflict_without_financial_side_effects(): void
     {
         [$deal, $entrepreneur] = $this->acceptedDeal();
@@ -966,6 +1047,39 @@ class EscrowTest extends TestCase
         $this->assertDatabaseCount('wallet_transactions', 0);
         $this->assertDatabaseCount('ledger_entries', 0);
         $this->assertDatabaseMissing('user_notifications', ['type' => 'escrow_funded']);
+    }
+
+    /**
+     * @param  array<int, array{query: string, bindings: array<int, mixed>, time?: float}>  $log
+     * @return list<int>
+     */
+    private function queryBindingSequence(array $log, string $needle): array
+    {
+        return collect($log)
+            ->filter(fn (array $entry): bool => str_contains((string) $entry['query'], $needle))
+            ->map(fn (array $entry): int => (int) ($entry['bindings'][0] ?? 0))
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @param  array<int, array{query: string, bindings: array<int, mixed>, time?: float}>  $log
+     */
+    private function firstQueryIndex(array $log, string $needle, ?int $binding = null): ?int
+    {
+        foreach ($log as $index => $entry) {
+            if (! str_contains((string) $entry['query'], $needle)) {
+                continue;
+            }
+
+            if ($binding !== null && (int) ($entry['bindings'][0] ?? 0) !== $binding) {
+                continue;
+            }
+
+            return $index;
+        }
+
+        return null;
     }
 
     private function assertLedgerBalanced(WalletTransaction $transaction, string $counterAccountKey): void
