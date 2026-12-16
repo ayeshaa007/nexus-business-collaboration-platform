@@ -34,15 +34,29 @@ export const EscrowCard = ({ escrow, onOpen }) => {
         </Badge>
       </div>
 
-      <div className="mt-3 flex items-center justify-between gap-3">
-        <p className="text-lg font-bold text-gray-900">
-          {formatWalletMoney(escrow.amount, currency)}
-        </p>
+      <div className="mt-3 flex items-end justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-[11px] uppercase tracking-wide text-gray-500">Escrow amount</p>
+          <p className="text-lg font-bold text-gray-900">
+            {formatWalletMoney(escrow.amount, currency)}
+          </p>
+        </div>
         <span className="inline-flex items-center gap-1 rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-600">
           <Lock size={11} />
           Simulated escrow
         </span>
       </div>
+
+      {escrow.deal && (
+        <p className="mt-1 text-[11px] text-gray-500">
+          {escrow.isPartial ? 'Partial escrow' : 'Full escrow'} of{' '}
+          {formatWalletMoney(
+            escrow.deal.proposedAmount,
+            escrow.deal.currency || currency,
+          )}{' '}
+          accepted deal amount
+        </p>
+      )}
 
       <div className="mt-3 flex items-center justify-between gap-2 border-t border-gray-100 pt-3">
         <div className="flex min-w-0 items-center gap-2">

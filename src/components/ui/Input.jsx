@@ -19,7 +19,7 @@ export const Input = forwardRef(
       ? 'border-error-500 focus:border-error-500 focus:ring-error-500'
       : 'border-gray-300 focus:border-primary-500 focus:ring-primary-500';
 
-    const inputBaseClass = `block rounded-md shadow-sm focus:ring-2 focus:ring-opacity-50 sm:text-sm ${errorClass}`;
+    const inputBaseClass = `block rounded-md shadow-sm focus:ring-2 focus:ring-opacity-50 sm:text-sm disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-500 ${errorClass}`;
     const adornmentClass = startAdornment ? 'pl-10' : '';
 
     return (

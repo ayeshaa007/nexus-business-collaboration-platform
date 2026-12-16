@@ -5,6 +5,7 @@ import {
   Ban,
   CheckCircle2,
   Clock,
+  Info,
   Loader2,
   Lock,
   RefreshCw,
@@ -164,7 +165,7 @@ export const EscrowDetailsModal = ({ escrowId, onClose, onChanged }) => {
             </div>
             {escrow && (
               <p className="mt-1 text-sm text-gray-500">
-                {formatWalletMoney(escrow.amount, escrow.currency)} ·{' '}
+                Escrow amount {formatWalletMoney(escrow.amount, escrow.currency)} ·{' '}
                 {escrowRoleLabel(escrow.viewerRole)} · Escrow {escrow.id.slice(0, 12)}…
               </p>
             )}
@@ -215,6 +216,9 @@ export const EscrowDetailsModal = ({ escrowId, onClose, onChanged }) => {
                 steps={steps}
                 dealName={escrow.deal?.title}
                 totalAmount={formatWalletMoney(escrow.amount, escrow.currency)}
+                totalAmountLabel={
+                  escrow.isPartial ? 'Partial escrow amount' : 'Escrow amount'
+                }
                 completionTitle={
                   escrow.status === 'refunded'
                     ? 'Escrow refunded'
@@ -231,8 +235,31 @@ export const EscrowDetailsModal = ({ escrowId, onClose, onChanged }) => {
                 }
               />
 
+              {escrow.isPartial && escrow.deal && (
+                <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+                  <Info size={15} className="mt-0.5 flex-shrink-0" />
+                  <span>
+                    Partial escrow: {formatWalletMoney(escrow.amount, escrow.currency)} of the{' '}
+                    {formatWalletMoney(
+                      escrow.deal.proposedAmount,
+                      escrow.deal.currency || escrow.currency,
+                    )}{' '}
+                    accepted deal amount is held in escrow. The escrow amount does not equal the
+                    accepted deal amount.
+                  </span>
+                </div>
+              )}
+
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {row('Amount', formatWalletMoney(escrow.amount, escrow.currency))}
+                {row('Escrow amount', formatWalletMoney(escrow.amount, escrow.currency))}
+                {row(
+                  'Deal amount (accepted)',
+                  formatWalletMoney(
+                    escrow.deal?.proposedAmount,
+                    escrow.deal?.currency || escrow.currency,
+                  ),
+                )}
+                {row('Escrow type', escrow.isPartial ? 'Partial escrow' : 'Full escrow')}
                 {row('Currency', escrow.currency)}
                 {row('Status', escrowStatusLabel(escrow.status))}
                 {row('Funder', escrow.funder?.name)}

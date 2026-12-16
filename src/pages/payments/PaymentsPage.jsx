@@ -377,6 +377,9 @@ export const PaymentsPage = () => {
                   featuredEscrow.amount,
                   featuredEscrow.currency,
                 )}
+                totalAmountLabel={
+                  featuredEscrow.isPartial ? 'Partial escrow amount' : 'Escrow amount'
+                }
                 completionTitle={
                   featuredEscrow.status === 'refunded'
                     ? 'Escrow refunded'

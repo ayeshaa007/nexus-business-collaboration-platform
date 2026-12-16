@@ -7,6 +7,7 @@ import { paymentsApi } from '../../api/payments';
 import { normalizeDeal } from '../../utils/apiModels';
 import {
   formatWalletMoney,
+  isPartialEscrowAmount,
   paymentErrorMessage,
   paymentFieldErrors,
 } from '../../utils/payments';
@@ -207,10 +208,20 @@ export const CreateEscrowModal = ({ onClose, onCreated }) => {
                 startAdornment={
                   <span className="text-gray-500">{selectedDeal?.currency || 'USD'}</span>
                 }
-                helperText="Cannot exceed the accepted deal amount."
+                helperText="Partial escrows are allowed; the escrow amount cannot exceed the accepted deal amount."
                 fullWidth
                 disabled={isSubmitting}
               />
+
+              {selectedDeal &&
+                isPartialEscrowAmount(amount, selectedDeal.proposedAmount) && (
+                  <p className="text-xs text-primary-700">
+                    This creates a partial escrow of{' '}
+                    {formatWalletMoney(amount.trim(), selectedDeal.currency)}; the accepted deal
+                    amount remains{' '}
+                    {formatWalletMoney(selectedDeal.proposedAmount, selectedDeal.currency)}.
+                  </p>
+                )}
 
               {fieldErrors.currency && (
                 <p className="text-sm text-error-500">{fieldErrors.currency}</p>

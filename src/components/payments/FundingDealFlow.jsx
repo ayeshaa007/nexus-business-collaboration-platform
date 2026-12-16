@@ -7,6 +7,7 @@ export const FundingDealFlow = ({
   steps = [],
   dealName,
   totalAmount,
+  totalAmountLabel = 'Escrow amount',
   completionTitle = 'Deal Complete!',
   completionDetail = 'Funds have been successfully released.',
 }) => {
@@ -24,7 +25,9 @@ export const FundingDealFlow = ({
             )}
           </div>
           {totalAmount && (
-            <Badge variant="primary">{totalAmount}</Badge>
+            <Badge variant="primary">
+              {totalAmountLabel}: {totalAmount}
+            </Badge>
           )}
         </div>
       </CardHeader>

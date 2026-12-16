@@ -119,6 +119,8 @@ export const normalizeDeal = (deal) => {
     proposedAmount: deal.proposedAmount ?? '0.00',
     proposedAmountMinor: Number(deal.proposedAmountMinor ?? 0),
     currency: deal.currency || 'USD',
+    financialTermsLocked:
+      Boolean(deal.financialTermsLocked) || deal.status === 'accepted',
     entrepreneur: normalizeUser(deal.entrepreneur),
     investor: normalizeUser(deal.investor),
     counterpart: normalizeUser(deal.counterpart),
@@ -257,6 +259,7 @@ export const normalizeEscrow = (escrow) => {
   return {
     ...escrow,
     amountValue: Number(escrow.amount ?? 0),
+    isPartial: Boolean(escrow.isPartial),
     initiatedBy: normalizeUser(escrow.initiatedBy),
     funder: normalizeUser(escrow.funder),
     beneficiary: normalizeUser(escrow.beneficiary),

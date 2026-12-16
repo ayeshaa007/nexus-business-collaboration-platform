@@ -131,6 +131,29 @@ export const makeIdempotencyKey = () => {
   return `sim-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
 };
 
+export const parseMinorUnits = (value) => {
+  if (typeof value !== 'string') return null;
+
+  const trimmed = value.trim();
+  const match = /^(\d{1,12})(?:\.(\d{1,2}))?$/.exec(trimmed);
+
+  if (!match) return null;
+
+  return Number(match[1]) * 100 + Number((match[2] || '').padEnd(2, '0'));
+};
+
+export const isPartialEscrowAmount = (escrowAmount, dealAmount) => {
+  const escrowMinor = parseMinorUnits(String(escrowAmount ?? ''));
+  const dealMinor = parseMinorUnits(String(dealAmount ?? ''));
+
+  return (
+    escrowMinor !== null &&
+    dealMinor !== null &&
+    escrowMinor > 0 &&
+    escrowMinor < dealMinor
+  );
+};
+
 export const escrowFlowSteps = (escrow) => {
   if (!escrow) return [];
 

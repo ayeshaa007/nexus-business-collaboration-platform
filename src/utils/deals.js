@@ -20,6 +20,12 @@ export const dealCurrencyOptions = [
 
 export const dealStatusLabel = (value) => dealStatusByValue[value]?.label || value || 'Unknown';
 
+export const dealFinancialTermsLocked = (deal) =>
+  Boolean(deal?.financialTermsLocked) || deal?.status === 'accepted';
+
+export const dealAmountLabel = (deal) =>
+  ['accepted', 'closed'].includes(deal?.status) ? 'Accepted amount' : 'Proposed amount';
+
 export const dealStatusVariant = (value) => dealStatusByValue[value]?.variant || 'gray';
 
 export const dealRoleLabel = (role) => {

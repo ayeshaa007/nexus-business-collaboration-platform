@@ -9,6 +9,7 @@ import {
   FileText,
   Link2,
   Loader2,
+  Lock,
   Pencil,
   Save,
   Search,
@@ -32,9 +33,11 @@ import {
 } from '../../utils/apiModels';
 import {
   activityDescription,
+  dealAmountLabel,
   dealCurrencyOptions,
   dealErrorMessage,
   dealFieldErrors,
+  dealFinancialTermsLocked,
   dealRoleLabel,
   dealStatusLabel,
   dealStatusVariant,
@@ -275,6 +278,8 @@ export const DealDetailsModal = ({ isOpen, dealId, onClose, onChanged }) => {
 
   if (!isOpen) return null;
 
+  const financialTermsLocked = dealFinancialTermsLocked(deal);
+
   const startEditing = () => {
     if (!deal) return;
 
@@ -300,13 +305,18 @@ export const DealDetailsModal = ({ isOpen, dealId, onClose, onChanged }) => {
     setActionError('');
 
     try {
-      const response = await dealsApi.update(deal.id, {
+      const payload = {
         title: form.title.trim(),
         description: form.description.trim() || null,
-        proposedAmount: form.proposedAmount.trim(),
-        currency: form.currency,
         expectedCloseDate: form.expectedCloseDate || null,
-      });
+      };
+
+      if (!financialTermsLocked) {
+        payload.proposedAmount = form.proposedAmount.trim();
+        payload.currency = form.currency;
+      }
+
+      const response = await dealsApi.update(deal.id, payload);
 
       setDeal(normalizeDeal(response));
       setEditing(false);
@@ -510,7 +520,7 @@ export const DealDetailsModal = ({ isOpen, dealId, onClose, onChanged }) => {
                 <div className="space-y-5">
                   <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                     {detailRow(
-                      'Proposed amount',
+                      dealAmountLabel(deal),
                       formatDealMoney(deal.proposedAmount, deal.currency),
                     )}
                     {detailRow('Currency', deal.currency)}
@@ -610,8 +620,28 @@ export const DealDetailsModal = ({ isOpen, dealId, onClose, onChanged }) => {
                         </p>
                       )}
 
+                      {financialTermsLocked && (
+                        <p className="mt-3 flex items-start gap-1.5 text-xs text-gray-500">
+                          <Lock size={13} className="mt-0.5 flex-shrink-0" />
+                          <span>
+                            Financial terms (amount and currency) are locked because this deal
+                            has been accepted or already has an escrow.
+                          </span>
+                        </p>
+                      )}
+
                       {editing && (
                         <form onSubmit={saveDetails} className="mt-4 space-y-3 border-t border-gray-200 pt-4">
+                          {financialTermsLocked && (
+                            <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+                              <Lock size={14} className="mt-0.5 flex-shrink-0" />
+                              <span>
+                                Financial terms are locked once a deal is accepted or has an
+                                escrow. The accepted amount and currency cannot be changed.
+                              </span>
+                            </div>
+                          )}
+
                           <Input
                             label="Title"
                             value={form.title}
@@ -626,7 +656,11 @@ export const DealDetailsModal = ({ isOpen, dealId, onClose, onChanged }) => {
                           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                             <div className="sm:col-span-2">
                               <Input
-                                label="Proposed amount"
+                                label={
+                                  financialTermsLocked
+                                    ? 'Proposed amount (locked)'
+                                    : 'Proposed amount'
+                                }
                                 value={form.proposedAmount}
                                 onChange={(event) =>
                                   setForm((previous) => ({
@@ -635,14 +669,20 @@ export const DealDetailsModal = ({ isOpen, dealId, onClose, onChanged }) => {
                                   }))
                                 }
                                 error={fieldErrors.proposedAmount}
+                                helperText={
+                                  financialTermsLocked
+                                    ? 'Locked after acceptance or once an escrow exists.'
+                                    : undefined
+                                }
                                 inputMode="decimal"
+                                disabled={financialTermsLocked}
                                 fullWidth
                                 required
                               />
                             </div>
                             <div>
                               <label className="mb-1 block text-sm font-medium text-gray-700">
-                                Currency
+                                Currency{financialTermsLocked ? ' (locked)' : ''}
                               </label>
                               <select
                                 value={form.currency}
@@ -652,7 +692,8 @@ export const DealDetailsModal = ({ isOpen, dealId, onClose, onChanged }) => {
                                     currency: event.target.value,
                                   }))
                                 }
-                                className="block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/50"
+                                disabled={financialTermsLocked}
+                                className="block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/50 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-500"
                               >
                                 {dealCurrencyOptions.map((option) => (
                                   <option key={option.value} value={option.value}>
