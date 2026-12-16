@@ -12,8 +12,10 @@ use App\Models\DealEscrow;
 use App\Models\User;
 use App\Models\Wallet;
 use App\Models\WalletTransaction;
+use App\Support\DealEscrowConstraintViolation;
 use App\Support\Money;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
@@ -85,15 +87,25 @@ class EscrowService
             }
 
             /** @var DealEscrow $escrow */
-            $escrow = DealEscrow::query()->create([
-                'deal_id' => $lockedDeal->id,
-                'initiated_by_id' => $actor->id,
-                'funder_id' => $lockedDeal->investor_id,
-                'beneficiary_id' => $lockedDeal->entrepreneur_id,
-                'amount_minor' => $amountMinor,
-                'currency' => $currency->value,
-                'status' => EscrowStatus::Pending,
-            ]);
+            try {
+                $escrow = DealEscrow::query()->create([
+                    'deal_id' => $lockedDeal->id,
+                    'initiated_by_id' => $actor->id,
+                    'funder_id' => $lockedDeal->investor_id,
+                    'beneficiary_id' => $lockedDeal->entrepreneur_id,
+                    'amount_minor' => $amountMinor,
+                    'currency' => $currency->value,
+                    'status' => EscrowStatus::Pending,
+                ]);
+            } catch (UniqueConstraintViolationException $exception) {
+                if (! DealEscrowConstraintViolation::isDuplicateDeal($exception)) {
+                    throw $exception;
+                }
+
+                throw ValidationException::withMessages([
+                    'deal' => 'This deal already has an escrow record.',
+                ]);
+            }
 
             $this->activity->log(
                 $escrow,
@@ -128,6 +140,7 @@ class EscrowService
 
             $existing = $wallet === null ? null : $this->existingTransaction(
                 $wallet,
+                $locked,
                 $idempotencyKey,
                 WalletTransactionType::EscrowReserve,
                 $locked->amount_minor,
@@ -245,6 +258,7 @@ class EscrowService
 
             $existing = $beneficiaryWallet === null ? null : $this->existingTransaction(
                 $beneficiaryWallet,
+                $locked,
                 $idempotencyKey,
                 WalletTransactionType::EscrowRelease,
                 $locked->amount_minor,
@@ -333,6 +347,7 @@ class EscrowService
 
             $existing = $funderWallet === null ? null : $this->existingTransaction(
                 $funderWallet,
+                $locked,
                 $idempotencyKey,
                 WalletTransactionType::EscrowRefund,
                 $locked->amount_minor,
@@ -478,8 +493,15 @@ class EscrowService
         }
     }
 
+    /**
+     * Idempotency keys are unique per wallet in the database. A stored key is
+     * only replayed when the complete operation identity matches: wallet,
+     * operation type, amount, and target escrow. Any other reuse is a conflict
+     * and must not be treated as a successful retry.
+     */
     private function existingTransaction(
         Wallet $wallet,
+        DealEscrow $escrow,
         string $idempotencyKey,
         WalletTransactionType $type,
         int $amountMinor,
@@ -501,10 +523,14 @@ class EscrowService
             return null;
         }
 
-        if ($existing->type === $type && $existing->amount_minor === $amountMinor) {
+        if (
+            $existing->type === $type
+            && $existing->amount_minor === $amountMinor
+            && (int) $existing->deal_escrow_id === (int) $escrow->id
+        ) {
             return $existing;
         }
 
-        throw new HttpException(409, 'This idempotency key was already used for a different financial operation.');
+        throw new HttpException(409, 'This idempotency key was already used for a different financial operation or escrow.');
     }
 }
