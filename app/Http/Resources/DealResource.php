@@ -38,6 +38,7 @@ class DealResource extends JsonResource
             'status' => $this->status->value,
             'statusLabel' => $this->status->label(),
             'isActive' => $this->isActive(),
+            'financialTermsLocked' => $this->financialTermsLocked(),
             'expectedCloseDate' => $this->expected_close_date?->toDateString(),
             'acceptedAt' => $this->accepted_at?->toIso8601String(),
             'rejectedAt' => $this->rejected_at?->toIso8601String(),

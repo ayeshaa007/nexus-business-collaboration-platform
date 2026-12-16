@@ -4,14 +4,18 @@ namespace Tests\Feature;
 
 use App\Enums\DealCurrency;
 use App\Enums\DealStatus;
+use App\Enums\EscrowStatus;
 use App\Enums\LedgerEntryDirection;
 use App\Enums\WalletTransactionType;
 use App\Models\Deal;
+use App\Models\DealEscrow;
 use App\Models\LedgerEntry;
 use App\Models\User;
 use App\Models\Wallet;
 use App\Models\WalletTransaction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use LogicException;
 use Tests\TestCase;
 
 class EscrowTest extends TestCase
@@ -381,6 +385,142 @@ class EscrowTest extends TestCase
         $this->actingAs($admin)->getJson('/api/v1/escrows')->assertOk()->assertJsonCount(0, 'data');
     }
 
+    public function test_partial_escrow_uses_its_own_snapshot_amount_through_funding_and_release(): void
+    {
+        [$deal, $entrepreneur, $investor] = $this->acceptedDeal(100_000);
+        $funderWallet = Wallet::factory()->forUser($investor)->withBalance(100_000)->create();
+
+        $escrowId = (string) $this->actingAs($entrepreneur)
+            ->postJson("/api/v1/deals/{$deal->public_id}/escrow", [
+                'amount' => '400.00',
+                'currency' => 'USD',
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.amount', '400.00')
+            ->assertJsonPath('data.deal.proposedAmount', '1000.00')
+            ->assertJsonPath('data.isPartial', true)
+            ->json('data.id');
+
+        $this->actingAs($investor)
+            ->postJson("/api/v1/escrows/{$escrowId}/fund", ['idempotencyKey' => 'partial-fund'])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'funded')
+            ->assertJsonPath('data.amount', '400.00');
+
+        $funderWallet->refresh();
+        $this->assertSame(60_000, $funderWallet->balance_minor);
+        $this->assertSame(40_000, $funderWallet->reserved_minor);
+
+        $reserveTransaction = WalletTransaction::query()
+            ->where('type', WalletTransactionType::EscrowReserve->value)
+            ->firstOrFail();
+        $this->assertSame(40_000, $reserveTransaction->amount_minor);
+        $this->assertLedgerBalanced($reserveTransaction, 'escrow:'.$reserveTransaction->deal_escrow_id);
+
+        $this->actingAs($entrepreneur)
+            ->postJson("/api/v1/escrows/{$escrowId}/request-release")
+            ->assertOk();
+        $this->actingAs($investor)
+            ->postJson("/api/v1/escrows/{$escrowId}/release", ['idempotencyKey' => 'partial-release'])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'released')
+            ->assertJsonPath('data.amount', '400.00');
+
+        $funderWallet->refresh();
+        $this->assertSame(60_000, $funderWallet->balance_minor);
+        $this->assertSame(0, $funderWallet->reserved_minor);
+
+        $beneficiaryWallet = Wallet::query()->where('user_id', $entrepreneur->id)->firstOrFail();
+        $this->assertSame(40_000, $beneficiaryWallet->balance_minor);
+        $this->assertSame(100_000, $deal->fresh()->proposed_amount_minor);
+    }
+
+    public function test_escrow_amount_and_currency_are_immutable_after_creation(): void
+    {
+        [$deal, $entrepreneur] = $this->acceptedDeal();
+        $escrowId = $this->createEscrow($entrepreneur, $deal);
+        $escrow = DealEscrow::query()->where('public_id', $escrowId)->firstOrFail();
+
+        try {
+            $escrow->update(['amount_minor' => 50_000]);
+            $this->fail('Escrow amounts should not be mutable after creation.');
+        } catch (LogicException $exception) {
+            $this->assertStringContainsString('immutable', $exception->getMessage());
+        }
+
+        try {
+            $escrow->fresh()->update(['currency' => 'EUR']);
+            $this->fail('Escrow currency should not be mutable after creation.');
+        } catch (LogicException $exception) {
+            $this->assertStringContainsString('immutable', $exception->getMessage());
+        }
+
+        $fresh = $escrow->fresh();
+        $this->assertSame(100_000, $fresh->amount_minor);
+        $this->assertSame('USD', $fresh->currency);
+
+        // Status lifecycle updates remain allowed.
+        $this->actingAs($entrepreneur)
+            ->postJson("/api/v1/escrows/{$escrowId}/cancel")
+            ->assertOk()
+            ->assertJsonPath('data.status', 'cancelled');
+
+        $this->assertSame(100_000, $fresh->fresh()->amount_minor);
+        $this->assertSame('USD', $fresh->fresh()->currency);
+    }
+
+    public function test_funding_is_rejected_when_the_escrow_snapshot_exceeds_the_current_deal_amount(): void
+    {
+        [$deal, $entrepreneur, $investor] = $this->acceptedDeal(100_000);
+        $wallet = Wallet::factory()->forUser($investor)->withBalance(100_000)->create();
+        $escrowId = $this->createEscrow($entrepreneur, $deal);
+
+        // Simulate legacy/direct-database drift; API updates to locked terms are rejected.
+        DB::table('deals')->where('id', $deal->id)->update(['proposed_amount_minor' => 50_000]);
+
+        $this->actingAs($investor)
+            ->postJson("/api/v1/escrows/{$escrowId}/fund", ['idempotencyKey' => 'inconsistent-amount'])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('amount');
+
+        $this->assertEscrowUnfunded($wallet, $escrowId);
+    }
+
+    public function test_funding_is_rejected_when_the_escrow_currency_differs_from_the_deal_currency(): void
+    {
+        [$deal, $entrepreneur, $investor] = $this->acceptedDeal(100_000);
+        $wallet = Wallet::factory()->forUser($investor)->withBalance(100_000)->create();
+        $escrowId = $this->createEscrow($entrepreneur, $deal);
+
+        DB::table('deals')->where('id', $deal->id)->update(['currency' => DealCurrency::EUR->value]);
+
+        $this->actingAs($investor)
+            ->postJson("/api/v1/escrows/{$escrowId}/fund", ['idempotencyKey' => 'inconsistent-currency'])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('currency');
+
+        $this->assertEscrowUnfunded($wallet, $escrowId);
+    }
+
+    public function test_funding_is_rejected_when_the_deal_is_no_longer_accepted(): void
+    {
+        [$deal, $entrepreneur, $investor] = $this->acceptedDeal(100_000);
+        $wallet = Wallet::factory()->forUser($investor)->withBalance(100_000)->create();
+        $escrowId = $this->createEscrow($entrepreneur, $deal);
+
+        DB::table('deals')->where('id', $deal->id)->update([
+            'status' => DealStatus::Closed->value,
+            'closed_at' => now(),
+        ]);
+
+        $this->actingAs($investor)
+            ->postJson("/api/v1/escrows/{$escrowId}/fund", ['idempotencyKey' => 'not-accepted-deal'])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('deal');
+
+        $this->assertEscrowUnfunded($wallet, $escrowId);
+    }
+
     /**
      * @return array{0: Deal, 1: User, 2: User}
      */
@@ -417,6 +557,20 @@ class EscrowTest extends TestCase
                 'idempotencyKey' => 'fund-'.$escrowId,
             ])
             ->assertOk();
+    }
+
+    private function assertEscrowUnfunded(Wallet $wallet, string $escrowId): void
+    {
+        $wallet->refresh();
+        $this->assertSame(100_000, $wallet->balance_minor);
+        $this->assertSame(0, $wallet->reserved_minor);
+        $this->assertSame(
+            EscrowStatus::Pending,
+            DealEscrow::query()->where('public_id', $escrowId)->firstOrFail()->status,
+        );
+        $this->assertDatabaseCount('wallet_transactions', 0);
+        $this->assertDatabaseCount('ledger_entries', 0);
+        $this->assertDatabaseMissing('user_notifications', ['type' => 'escrow_funded']);
     }
 
     private function assertLedgerBalanced(WalletTransaction $transaction, string $counterAccountKey): void

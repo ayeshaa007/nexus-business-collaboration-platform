@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Str;
 
 class Deal extends Model
@@ -86,6 +87,11 @@ class Deal extends Model
         return $this->hasMany(DealActivity::class);
     }
 
+    public function escrow(): HasOne
+    {
+        return $this->hasOne(DealEscrow::class);
+    }
+
     public function documents(): BelongsToMany
     {
         return $this->belongsToMany(Document::class, 'deal_documents')
@@ -137,6 +143,25 @@ class Deal extends Model
     public function isActive(): bool
     {
         return ! $this->status->isTerminal();
+    }
+
+    public function hasEscrow(): bool
+    {
+        if ($this->relationLoaded('escrow')) {
+            return $this->escrow !== null;
+        }
+
+        return $this->escrow()->exists();
+    }
+
+    /**
+     * Financial terms are frozen from acceptance onward, and whenever an
+     * escrow already exists regardless of the deal status.
+     */
+    public function financialTermsLocked(): bool
+    {
+        return $this->status === DealStatus::Accepted
+            || $this->hasEscrow();
     }
 
     public function scopeVisibleTo(Builder $query, User $user): Builder

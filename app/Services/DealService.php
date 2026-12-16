@@ -5,12 +5,15 @@ namespace App\Services;
 use App\Enums\DealActivityAction;
 use App\Enums\DealCurrency;
 use App\Enums\DealStatus;
+use App\Enums\EscrowStatus;
 use App\Enums\UserRole;
 use App\Models\Deal;
+use App\Models\DealEscrow;
 use App\Models\User;
 use App\Support\Money;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use InvalidArgumentException;
 
 class DealService
 {
@@ -98,6 +101,10 @@ class DealService
                 throw ValidationException::withMessages([
                     'title' => 'A rejected or closed deal can no longer be edited.',
                 ]);
+            }
+
+            if ($locked->financialTermsLocked()) {
+                $this->assertFinancialTermsUnchanged($locked, $data);
             }
 
             $oldValues = [];
@@ -189,6 +196,10 @@ class DealService
                 ]);
             }
 
+            if ($target->isTerminal()) {
+                $this->assertNoActiveEscrowBlocksTerminalTransition($locked, $target);
+            }
+
             $updates = ['status' => $target];
 
             if ($target === DealStatus::Accepted) {
@@ -220,6 +231,61 @@ class DealService
 
             return $locked;
         });
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function assertFinancialTermsUnchanged(Deal $deal, array $data): void
+    {
+        $errors = [];
+
+        if (array_key_exists('currency', $data) && $data['currency'] !== $deal->currency->value) {
+            $errors['currency'] = 'The deal currency cannot be changed once the deal has been accepted or has an escrow.';
+        }
+
+        if (array_key_exists('proposedAmount', $data)) {
+            $incomingMinor = null;
+
+            try {
+                $incomingMinor = Money::toMinorUnits(
+                    (string) $data['proposedAmount'],
+                    $deal->currency->scale(),
+                );
+            } catch (InvalidArgumentException) {
+                $errors['proposedAmount'] = 'The proposed amount is not a valid money value.';
+            }
+
+            if ($incomingMinor !== null && $incomingMinor !== $deal->proposed_amount_minor) {
+                $errors['proposedAmount'] = 'The proposed amount cannot be changed once the deal has been accepted or has an escrow.';
+            }
+        }
+
+        if ($errors !== []) {
+            throw ValidationException::withMessages($errors);
+        }
+    }
+
+    private function assertNoActiveEscrowBlocksTerminalTransition(Deal $deal, DealStatus $target): void
+    {
+        /** @var DealEscrow|null $escrow */
+        $escrow = DealEscrow::query()
+            ->where('deal_id', $deal->id)
+            ->lockForUpdate()
+            ->first();
+
+        if ($escrow === null || $escrow->status->isTerminal()) {
+            return;
+        }
+
+        $message = match ($escrow->status) {
+            EscrowStatus::Pending => "The deal cannot be moved to {$target->label()} while its escrow is pending funding. Cancel the escrow or complete its funding and settlement first.",
+            EscrowStatus::Funded => "The deal cannot be moved to {$target->label()} while its escrow is funded. Release or refund the escrow first.",
+            EscrowStatus::ReleaseRequested => "The deal cannot be moved to {$target->label()} while its escrow has a pending release request. Approve the release or refund the escrow first.",
+            default => "The deal cannot be moved to {$target->label()} while it has an active escrow.",
+        };
+
+        throw ValidationException::withMessages(['status' => $message]);
     }
 
     /**

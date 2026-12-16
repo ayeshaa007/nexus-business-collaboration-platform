@@ -143,6 +143,8 @@ class EscrowService
                 ]);
             }
 
+            $this->assertEscrowMatchesAcceptedDealForFunding($locked);
+
             if ($wallet === null) {
                 throw ValidationException::withMessages([
                     'wallet' => "You need a {$locked->currency} wallet with simulated funds to fund this escrow.",
@@ -445,6 +447,34 @@ class EscrowService
     {
         if ($actor->isAdmin() || ! $escrow->isParticipant($actor)) {
             throw new AuthorizationException('Only escrow participants can access this escrow.');
+        }
+    }
+
+    /**
+     * The escrow snapshot stays immutable, so funding only proceeds when it is
+     * still compatible with the authoritative accepted deal terms. Partial
+     * escrows remain valid as long as they do not exceed the deal amount.
+     */
+    private function assertEscrowMatchesAcceptedDealForFunding(DealEscrow $escrow): void
+    {
+        $deal = $escrow->deal;
+
+        if ($deal === null || $deal->status !== DealStatus::Accepted) {
+            throw ValidationException::withMessages([
+                'deal' => 'Only an escrow for an accepted deal can be funded.',
+            ]);
+        }
+
+        if ($escrow->currency !== $deal->currency->value) {
+            throw ValidationException::withMessages([
+                'currency' => 'The escrow currency no longer matches the accepted deal currency.',
+            ]);
+        }
+
+        if ($escrow->amount_minor <= 0 || $escrow->amount_minor > $deal->proposed_amount_minor) {
+            throw ValidationException::withMessages([
+                'amount' => 'The escrow amount is not compatible with the accepted deal amount.',
+            ]);
         }
     }
 

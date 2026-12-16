@@ -35,6 +35,8 @@ class DealEscrowResource extends JsonResource
             'status' => $this->status->value,
             'statusLabel' => $this->status->label(),
             'isTerminal' => $this->status->isTerminal(),
+            'isPartial' => $this->deal !== null
+                && $this->amount_minor < $this->deal->proposed_amount_minor,
             'deal' => $this->deal === null ? null : [
                 'id' => $this->deal->public_id,
                 'title' => $this->deal->title,
@@ -44,6 +46,7 @@ class DealEscrowResource extends JsonResource
                     $this->deal->proposed_amount_minor,
                     $this->deal->currency->scale(),
                 ),
+                'proposedAmountMinor' => $this->deal->proposed_amount_minor,
                 'currency' => $this->deal->currency->value,
             ],
             'initiatedBy' => $this->initiatedBy === null ? null : new UserResource($this->initiatedBy),

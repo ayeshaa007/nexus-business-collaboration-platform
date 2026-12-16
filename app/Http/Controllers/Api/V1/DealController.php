@@ -35,6 +35,7 @@ class DealController extends Controller
         $query = Deal::query()
             ->visibleTo($viewer)
             ->with([
+                'escrow',
                 'entrepreneur.entrepreneurProfile',
                 'investor.investorProfile',
                 'initiatedBy',
@@ -154,6 +155,7 @@ class DealController extends Controller
     private function loadDeal(Deal $deal): void
     {
         $deal->load([
+            'escrow',
             'entrepreneur.entrepreneurProfile',
             'investor.investorProfile',
             'initiatedBy',

@@ -4,9 +4,12 @@ namespace Tests\Feature;
 
 use App\Enums\DealActivityAction;
 use App\Enums\DealStatus;
+use App\Enums\EscrowStatus;
 use App\Models\Deal;
 use App\Models\DealActivity;
+use App\Models\DealEscrow;
 use App\Models\User;
+use App\Models\Wallet;
 use App\Services\DealNotificationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -480,6 +483,280 @@ class DealTest extends TestCase
                 ->where('type', 'deal_proposed')
                 ->count(),
         );
+    }
+
+    public function test_an_accepted_deal_cannot_change_its_proposed_amount(): void
+    {
+        $entrepreneur = User::factory()->entrepreneur()->create();
+        $investor = User::factory()->investor()->create();
+        $deal = $this->makeDeal($entrepreneur, $investor, [
+            'status' => DealStatus::Accepted,
+            'accepted_at' => now(),
+            'proposed_amount_minor' => 100_000,
+            'currency' => 'USD',
+        ]);
+
+        $this->actingAs($entrepreneur)
+            ->patchJson("/api/v1/deals/{$deal->public_id}", ['proposedAmount' => '2000.00'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('proposedAmount');
+
+        $deal->refresh();
+        $this->assertSame(100_000, $deal->proposed_amount_minor);
+        $this->assertDatabaseMissing('deal_activities', [
+            'deal_id' => $deal->id,
+            'action' => DealActivityAction::DetailsUpdated->value,
+        ]);
+
+        $this->actingAs($entrepreneur)
+            ->getJson("/api/v1/deals/{$deal->public_id}")
+            ->assertOk()
+            ->assertJsonPath('data.financialTermsLocked', true);
+    }
+
+    public function test_an_accepted_deal_cannot_change_its_currency(): void
+    {
+        $entrepreneur = User::factory()->entrepreneur()->create();
+        $investor = User::factory()->investor()->create();
+        $deal = $this->makeDeal($entrepreneur, $investor, [
+            'status' => DealStatus::Accepted,
+            'accepted_at' => now(),
+            'proposed_amount_minor' => 100_000,
+            'currency' => 'USD',
+        ]);
+
+        $this->actingAs($investor)
+            ->patchJson("/api/v1/deals/{$deal->public_id}", ['currency' => 'EUR'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('currency');
+
+        $deal->refresh();
+        $this->assertSame('USD', $deal->currency->value);
+        $this->assertDatabaseMissing('deal_activities', [
+            'deal_id' => $deal->id,
+            'action' => DealActivityAction::DetailsUpdated->value,
+        ]);
+    }
+
+    public function test_financial_terms_are_locked_when_an_escrow_exists_regardless_of_deal_status(): void
+    {
+        $entrepreneur = User::factory()->entrepreneur()->create();
+        $investor = User::factory()->investor()->create();
+        $deal = $this->makeDeal($entrepreneur, $investor, [
+            'status' => DealStatus::Proposed,
+            'proposed_amount_minor' => 100_000,
+            'currency' => 'USD',
+        ]);
+        $escrow = DealEscrow::factory()->create([
+            'deal_id' => $deal->id,
+            'amount_minor' => 100_000,
+            'currency' => 'USD',
+        ]);
+
+        $this->actingAs($entrepreneur)
+            ->patchJson("/api/v1/deals/{$deal->public_id}", [
+                'proposedAmount' => '250000.00',
+                'currency' => 'EUR',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['proposedAmount', 'currency']);
+
+        $deal->refresh();
+        $escrow->refresh();
+        $this->assertSame(100_000, $deal->proposed_amount_minor);
+        $this->assertSame('USD', $deal->currency->value);
+        $this->assertSame(100_000, $escrow->amount_minor);
+        $this->assertSame('USD', $escrow->currency);
+
+        $this->actingAs($entrepreneur)
+            ->patchJson("/api/v1/deals/{$deal->public_id}", ['title' => 'Renamed while escrow exists'])
+            ->assertOk()
+            ->assertJsonPath('data.title', 'Renamed while escrow exists')
+            ->assertJsonPath('data.financialTermsLocked', true);
+    }
+
+    public function test_non_financial_updates_remain_possible_after_acceptance(): void
+    {
+        $entrepreneur = User::factory()->entrepreneur()->create();
+        $investor = User::factory()->investor()->create();
+        $deal = $this->makeDeal($entrepreneur, $investor, [
+            'status' => DealStatus::Accepted,
+            'accepted_at' => now(),
+            'proposed_amount_minor' => 100_000,
+            'currency' => 'USD',
+            'title' => 'Accepted title',
+        ]);
+        $closeDate = now()->addMonths(2)->toDateString();
+
+        $this->actingAs($investor)
+            ->patchJson("/api/v1/deals/{$deal->public_id}", [
+                'title' => 'Updated accepted title',
+                'description' => 'Revised non-financial details.',
+                'expectedCloseDate' => $closeDate,
+                'proposedAmount' => '1000.00',
+                'currency' => 'USD',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.title', 'Updated accepted title')
+            ->assertJsonPath('data.description', 'Revised non-financial details.')
+            ->assertJsonPath('data.expectedCloseDate', $closeDate)
+            ->assertJsonPath('data.proposedAmount', '1000.00')
+            ->assertJsonPath('data.currency', 'USD')
+            ->assertJsonPath('data.financialTermsLocked', true);
+
+        $deal->refresh();
+        $this->assertSame(100_000, $deal->proposed_amount_minor);
+        $this->assertSame('USD', $deal->currency->value);
+        $this->assertDatabaseHas('deal_activities', [
+            'deal_id' => $deal->id,
+            'actor_id' => $investor->id,
+            'action' => DealActivityAction::DetailsUpdated->value,
+        ]);
+    }
+
+    public function test_pending_escrow_blocks_deal_closure(): void
+    {
+        [$deal, $entrepreneur, $investor, $escrowId] = $this->acceptedDealWithEscrow();
+
+        $this->assertSame(EscrowStatus::Pending, $this->escrowStatus($escrowId));
+
+        $this->actingAs($investor)
+            ->patchJson("/api/v1/deals/{$deal->public_id}/status", ['status' => 'closed'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('status');
+
+        $deal->refresh();
+        $this->assertSame(DealStatus::Accepted, $deal->status);
+        $this->assertNull($deal->closed_at);
+    }
+
+    public function test_funded_escrow_blocks_deal_closure(): void
+    {
+        [$deal, $entrepreneur, $investor, $escrowId] = $this->acceptedDealWithEscrow();
+
+        $this->actingAs($investor)
+            ->postJson("/api/v1/escrows/{$escrowId}/fund", ['idempotencyKey' => 'deal-close-funded'])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'funded');
+
+        $this->actingAs($entrepreneur)
+            ->patchJson("/api/v1/deals/{$deal->public_id}/status", ['status' => 'closed'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('status');
+
+        $deal->refresh();
+        $this->assertSame(DealStatus::Accepted, $deal->status);
+        $this->assertNull($deal->closed_at);
+    }
+
+    public function test_release_requested_escrow_blocks_deal_closure(): void
+    {
+        [$deal, $entrepreneur, $investor, $escrowId] = $this->acceptedDealWithEscrow();
+
+        $this->actingAs($investor)
+            ->postJson("/api/v1/escrows/{$escrowId}/fund", ['idempotencyKey' => 'deal-close-release'])
+            ->assertOk();
+
+        $this->actingAs($entrepreneur)
+            ->postJson("/api/v1/escrows/{$escrowId}/request-release")
+            ->assertOk()
+            ->assertJsonPath('data.status', 'release_requested');
+
+        $this->actingAs($investor)
+            ->patchJson("/api/v1/deals/{$deal->public_id}/status", ['status' => 'closed'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('status');
+
+        $deal->refresh();
+        $this->assertSame(DealStatus::Accepted, $deal->status);
+        $this->assertNull($deal->closed_at);
+    }
+
+    public function test_deal_can_close_after_the_escrow_is_cancelled_refunded_or_released(): void
+    {
+        // Cancelled pending escrow.
+        [$cancelledDeal, $entrepreneur, $investor, $cancelledEscrowId] = $this->acceptedDealWithEscrow();
+        $this->actingAs($investor)
+            ->postJson("/api/v1/escrows/{$cancelledEscrowId}/cancel", ['reason' => 'No longer needed'])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'cancelled');
+
+        $this->actingAs($investor)
+            ->patchJson("/api/v1/deals/{$cancelledDeal->public_id}/status", ['status' => 'closed'])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'closed');
+
+        $cancelledDeal->refresh();
+        $this->assertSame(DealStatus::Closed, $cancelledDeal->status);
+        $this->assertNotNull($cancelledDeal->closed_at);
+
+        // Refunded funded escrow.
+        [$refundedDeal, $entrepreneur, $investor, $refundedEscrowId] = $this->acceptedDealWithEscrow();
+        $this->actingAs($investor)
+            ->postJson("/api/v1/escrows/{$refundedEscrowId}/fund", ['idempotencyKey' => 'deal-close-refund'])
+            ->assertOk();
+        $this->actingAs($investor)
+            ->postJson("/api/v1/escrows/{$refundedEscrowId}/refund", ['idempotencyKey' => 'deal-close-refund-out'])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'refunded');
+
+        $this->actingAs($entrepreneur)
+            ->patchJson("/api/v1/deals/{$refundedDeal->public_id}/status", ['status' => 'closed'])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'closed');
+
+        $refundedWallet = Wallet::query()->where('user_id', $investor->id)->firstOrFail();
+        $this->assertSame(100_000, $refundedWallet->balance_minor);
+        $this->assertSame(0, $refundedWallet->reserved_minor);
+
+        // Released escrow after a release request.
+        [$releasedDeal, $entrepreneur, $investor, $releasedEscrowId] = $this->acceptedDealWithEscrow();
+        $this->actingAs($investor)
+            ->postJson("/api/v1/escrows/{$releasedEscrowId}/fund", ['idempotencyKey' => 'deal-close-release-in'])
+            ->assertOk();
+        $this->actingAs($entrepreneur)
+            ->postJson("/api/v1/escrows/{$releasedEscrowId}/request-release")
+            ->assertOk();
+        $this->actingAs($investor)
+            ->postJson("/api/v1/escrows/{$releasedEscrowId}/release", ['idempotencyKey' => 'deal-close-release-out'])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'released');
+
+        $this->actingAs($entrepreneur)
+            ->patchJson("/api/v1/deals/{$releasedDeal->public_id}/status", ['status' => 'closed'])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'closed');
+
+        $beneficiaryWallet = Wallet::query()->where('user_id', $entrepreneur->id)->firstOrFail();
+        $this->assertSame(100_000, $beneficiaryWallet->balance_minor);
+    }
+
+    /**
+     * @return array{0: Deal, 1: User, 2: User, 3: string}
+     */
+    private function acceptedDealWithEscrow(): array
+    {
+        $entrepreneur = User::factory()->entrepreneur()->create();
+        $investor = User::factory()->investor()->create();
+        $deal = $this->makeDeal($entrepreneur, $investor, [
+            'status' => DealStatus::Accepted,
+            'accepted_at' => now(),
+            'proposed_amount_minor' => 100_000,
+            'currency' => 'USD',
+        ]);
+        Wallet::factory()->forUser($investor)->withBalance(100_000)->create();
+
+        $escrowId = (string) $this->actingAs($entrepreneur)
+            ->postJson("/api/v1/deals/{$deal->public_id}/escrow", [])
+            ->assertCreated()
+            ->json('data.id');
+
+        return [$deal, $entrepreneur, $investor, $escrowId];
+    }
+
+    private function escrowStatus(string $escrowId): EscrowStatus
+    {
+        return DealEscrow::query()->where('public_id', $escrowId)->firstOrFail()->status;
     }
 
     /**

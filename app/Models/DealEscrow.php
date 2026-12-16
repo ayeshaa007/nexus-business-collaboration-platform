@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Str;
+use LogicException;
 
 class DealEscrow extends Model
 {
@@ -55,6 +56,12 @@ class DealEscrow extends Model
     {
         static::creating(function (DealEscrow $escrow): void {
             $escrow->public_id ??= (string) Str::ulid();
+        });
+
+        static::updating(function (DealEscrow $escrow): void {
+            if ($escrow->isDirty(['amount_minor', 'currency'])) {
+                throw new LogicException('Escrow amount and currency are immutable after creation.');
+            }
         });
     }
 
