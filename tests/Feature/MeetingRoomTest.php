@@ -127,6 +127,86 @@ class MeetingRoomTest extends TestCase
         $this->assertDatabaseCount('meeting_room_sessions', 2);
     }
 
+    public function test_turn_credentials_are_short_lived_and_scoped_per_participant(): void
+    {
+        config()->set('meeting.stun_urls', ['stun:stun.example.test:3478']);
+        config()->set('meeting.turn_urls', ['turn:turn.example.test:3478']);
+        config()->set('meeting.turn_secret', 'test-turn-secret');
+        config()->set('meeting.turn_credential_ttl_seconds', 900);
+
+        [$organizer, $invitee, $meeting] = $this->meetingWithInvitee();
+
+        $this->actingAs($organizer)
+            ->postJson("/api/v1/meetings/{$meeting->public_id}/room/start")
+            ->assertCreated();
+
+        $before = now()->getTimestamp();
+
+        $organizerJoin = $this->actingAs($organizer)
+            ->postJson("/api/v1/meetings/{$meeting->public_id}/room/join")
+            ->assertOk();
+
+        $inviteeJoin = $this->actingAs($invitee)
+            ->postJson("/api/v1/meetings/{$meeting->public_id}/room/join")
+            ->assertOk();
+
+        $organizerTurn = collect($organizerJoin->json('data.iceServers'))
+            ->first(fn (array $server): bool => isset($server['username']));
+        $inviteeTurn = collect($inviteeJoin->json('data.iceServers'))
+            ->first(fn (array $server): bool => isset($server['username']));
+
+        $this->assertIsArray($organizerTurn);
+        $this->assertIsArray($inviteeTurn);
+        $this->assertSame(['turn:turn.example.test:3478'], $organizerTurn['urls']);
+        $this->assertNotSame($organizerTurn['username'], $inviteeTurn['username']);
+        $this->assertNotSame($organizerTurn['credential'], $inviteeTurn['credential']);
+        $this->assertNotSame('test-turn-secret', $organizerTurn['credential']);
+
+        $this->assertMatchesRegularExpression(
+            '/^(\d+):'.preg_quote($organizer->public_id, '/').'$/',
+            $organizerTurn['username'],
+        );
+
+        [$expiry] = array_map('intval', explode(':', $organizerTurn['username'], 2));
+        $this->assertGreaterThanOrEqual($before + 900, $expiry);
+        $this->assertLessThanOrEqual($before + 930, $expiry);
+
+        $expected = base64_encode(hash_hmac(
+            'sha1',
+            $organizerTurn['username'],
+            'test-turn-secret',
+            true,
+        ));
+        $this->assertSame($expected, $organizerTurn['credential']);
+        $this->assertMatchesRegularExpression(
+            '/^(\d+):'.preg_quote($invitee->public_id, '/').'$/',
+            $inviteeTurn['username'],
+        );
+    }
+
+    public function test_turn_is_not_exposed_without_a_shared_secret(): void
+    {
+        config()->set('meeting.stun_urls', ['stun:stun.example.test:3478']);
+        config()->set('meeting.turn_urls', ['turn:turn.example.test:3478']);
+        config()->set('meeting.turn_secret', '');
+
+        [$organizer, , $meeting] = $this->meetingWithInvitee();
+
+        $this->actingAs($organizer)
+            ->postJson("/api/v1/meetings/{$meeting->public_id}/room/start")
+            ->assertCreated();
+
+        $join = $this->actingAs($organizer)
+            ->postJson("/api/v1/meetings/{$meeting->public_id}/room/join")
+            ->assertOk();
+
+        $servers = collect($join->json('data.iceServers'));
+
+        $this->assertCount(1, $servers);
+        $this->assertSame(['stun:stun.example.test:3478'], $servers->first()['urls']);
+        $this->assertFalse($servers->contains(fn (array $server): bool => isset($server['username'])));
+    }
+
     public function test_join_requires_the_organizer_to_start_and_rejects_ended_rooms(): void
     {
         [$organizer, $invitee, $meeting] = $this->meetingWithInvitee();

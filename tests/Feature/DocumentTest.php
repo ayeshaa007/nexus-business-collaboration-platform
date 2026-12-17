@@ -468,4 +468,70 @@ class DocumentTest extends TestCase
             'action' => 'deleted',
         ]);
     }
+
+    public function test_document_upload_enforces_per_user_file_count_quota(): void
+    {
+        config()->set('documents.max_per_user', 2);
+
+        $owner = User::factory()->entrepreneur()->create();
+        $this->uploadDocument($owner);
+        $this->uploadDocument($owner);
+
+        $this->actingAs($owner)
+            ->post('/api/v1/documents', [
+                'file' => UploadedFile::fake()->createWithContent('third.pdf', '%PDF-1.4 third'),
+                'category' => 'other',
+            ], ['Accept' => 'application/json'])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('file');
+
+        $this->assertDatabaseCount('documents', 2);
+        $this->assertCount(2, Storage::disk('local')->allFiles());
+    }
+
+    public function test_soft_deleted_documents_still_count_toward_quota(): void
+    {
+        config()->set('documents.max_per_user', 1);
+
+        $owner = User::factory()->entrepreneur()->create();
+        $document = $this->makeDocument($owner);
+
+        $this->actingAs($owner)
+            ->deleteJson('/api/v1/documents/'.$document->public_id)
+            ->assertOk();
+
+        $this->assertSoftDeleted('documents', ['id' => $document->id]);
+
+        $this->actingAs($owner)
+            ->post('/api/v1/documents', [
+                'file' => UploadedFile::fake()->createWithContent('replacement.pdf', '%PDF-1.4 replacement'),
+                'category' => 'other',
+            ], ['Accept' => 'application/json'])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('file');
+
+        $this->assertSame(1, Document::withTrashed()->count());
+        $this->assertCount(1, Storage::disk('local')->allFiles());
+    }
+
+    public function test_document_upload_enforces_per_user_storage_byte_quota(): void
+    {
+        config()->set('documents.max_storage_bytes_per_user', 20);
+
+        $owner = User::factory()->entrepreneur()->create();
+        $this->uploadDocument($owner, [
+            'file' => UploadedFile::fake()->createWithContent('first.pdf', '%PDF-1.4 test'),
+        ]);
+
+        $this->actingAs($owner)
+            ->post('/api/v1/documents', [
+                'file' => UploadedFile::fake()->createWithContent('second.pdf', '%PDF-1.4 test2'),
+                'category' => 'other',
+            ], ['Accept' => 'application/json'])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('file');
+
+        $this->assertDatabaseCount('documents', 1);
+        $this->assertCount(1, Storage::disk('local')->allFiles());
+    }
 }

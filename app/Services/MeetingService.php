@@ -15,7 +15,9 @@ use App\Support\MeetingSchedule;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\ValidationException;
 
 class MeetingService
@@ -44,6 +46,7 @@ class MeetingService
             $location = $this->nullableString($data['location'] ?? null);
             $this->assertLocation($type, $location);
             [$startsAt, $endsAt, $timezone] = $this->resolveSchedule($data);
+            $this->assertInvitationLimits($actor, $participants);
 
             /** @var Meeting $meeting */
             $meeting = Meeting::query()->create([
@@ -365,6 +368,8 @@ class MeetingService
                 ]);
             }
 
+            $this->assertInvitationLimits($actor, $participants);
+
             foreach ($participants as $participant) {
                 $locked->participants()->create([
                     'user_id' => $participant->id,
@@ -413,6 +418,72 @@ class MeetingService
 
             return $locked;
         });
+    }
+
+    /**
+     * Limit how many pending invitations and how many invitations over a
+     * rolling window one organizer can direct at a single recipient.
+     *
+     * @param  Collection<int, User>  $participants
+     */
+    private function assertInvitationLimits(User $actor, Collection $participants): void
+    {
+        if ($participants->isEmpty()) {
+            return;
+        }
+
+        $recipientIds = $participants->pluck('id')->sort()->values()->all();
+
+        // Serialize concurrent invitations to the same recipients so the
+        // pending-invitation count cannot be bypassed with parallel requests.
+        User::query()
+            ->whereIn('id', $recipientIds)
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->pluck('id');
+
+        $pendingLimit = max(1, (int) config('meeting.pending_invitation_limit_per_recipient', 5));
+
+        $pendingCounts = MeetingParticipant::query()
+            ->join('meetings', 'meetings.id', '=', 'meeting_participants.meeting_id')
+            ->where('meetings.organizer_id', $actor->id)
+            ->where('meetings.status', MeetingStatus::Scheduled->value)
+            ->whereIn('meeting_participants.user_id', $recipientIds)
+            ->where('meeting_participants.invitation_status', MeetingInvitationStatus::Pending->value)
+            ->select('meeting_participants.user_id')
+            ->lockForUpdate()
+            ->get()
+            ->countBy('user_id');
+
+        foreach ($participants as $participant) {
+            if (($pendingCounts->get($participant->id) ?? 0) >= $pendingLimit) {
+                throw ValidationException::withMessages([
+                    'participantIds' => "{$participant->name} already has the maximum number of pending meeting invitations from you.",
+                ]);
+            }
+        }
+
+        $maxAttempts = max(1, (int) config('meeting.invitation_max_per_recipient', 10));
+        $decaySeconds = max(1, (int) config('meeting.invitation_window_minutes', 60)) * 60;
+        $keys = [];
+
+        foreach ($participants as $participant) {
+            $key = 'meeting-invitations:'.$actor->id.':'.$participant->id;
+
+            if (RateLimiter::tooManyAttempts($key, $maxAttempts)) {
+                throw new ThrottleRequestsException('Too many meeting invitations have been sent to this participant.', null, [
+                    'Retry-After' => RateLimiter::availableIn($key),
+                    'X-RateLimit-Limit' => $maxAttempts,
+                    'X-RateLimit-Remaining' => 0,
+                ]);
+            }
+
+            $keys[] = $key;
+        }
+
+        foreach ($keys as $key) {
+            RateLimiter::hit($key, $decaySeconds);
+        }
     }
 
     private function guardScheduled(Meeting $meeting): void

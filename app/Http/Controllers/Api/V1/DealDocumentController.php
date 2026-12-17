@@ -44,8 +44,12 @@ class DealDocumentController extends Controller
             ->orderByDesc('deal_documents.id')
             ->paginate((int) ($validated['per_page'] ?? 20));
 
+        $documents = $paginator->getCollection()->map(
+            fn (Document $document): array => $this->documentPayload($document, $deal, $viewer),
+        );
+
         return ApiResponse::success(
-            DocumentResource::collection($paginator->getCollection())->resolve(),
+            $documents->all(),
             'Deal documents retrieved.',
             200,
             ['pagination' => $this->paginationMeta($paginator)],
@@ -70,7 +74,7 @@ class DealDocumentController extends Controller
         $document->load('owner');
 
         return ApiResponse::success(
-            new DocumentResource($document),
+            $this->documentPayload($document, $deal, $actor),
             $created ? 'Document linked to deal.' : 'Document is already linked to this deal.',
             $created ? 201 : 200,
         );
@@ -78,7 +82,7 @@ class DealDocumentController extends Controller
 
     public function destroy(Request $request, Deal $deal, Document $document): JsonResponse
     {
-        Gate::authorize('unlinkDocument', $deal);
+        Gate::authorize('unlinkDocument', [$deal, $document]);
         Gate::authorize('view', $document);
 
         /** @var User $actor */
@@ -87,5 +91,16 @@ class DealDocumentController extends Controller
         $this->documents->unlink($deal, $document, $actor);
 
         return ApiResponse::success(null, 'Document unlinked from deal.');
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function documentPayload(Document $document, Deal $deal, User $viewer): array
+    {
+        $payload = (new DocumentResource($document))->resolve();
+        $payload['canUnlink'] = Gate::forUser($viewer)->allows('unlinkDocument', [$deal, $document]);
+
+        return $payload;
     }
 }

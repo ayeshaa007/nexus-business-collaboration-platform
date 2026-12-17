@@ -4,6 +4,7 @@ namespace App\Policies;
 
 use App\Enums\UserRole;
 use App\Models\Deal;
+use App\Models\Document;
 use App\Models\User;
 
 class DealPolicy
@@ -43,8 +44,31 @@ class DealPolicy
         return $deal->isParticipant($viewer) && $deal->isActive();
     }
 
-    public function unlinkDocument(User $viewer, Deal $deal): bool
+    /**
+     * A participant may only unlink a document they own or one they linked
+     * themselves. Without the document argument the check reports whether the
+     * viewer can unlink any document from the deal.
+     */
+    public function unlinkDocument(User $viewer, Deal $deal, ?Document $document = null): bool
     {
-        return $deal->isParticipant($viewer) && $deal->isActive();
+        if (! $deal->isParticipant($viewer) || ! $deal->isActive()) {
+            return false;
+        }
+
+        if ($document === null || $document->isOwnedBy($viewer)) {
+            return true;
+        }
+
+        $pivot = $document->getRelation('pivot');
+
+        if ($pivot !== null) {
+            return (int) $pivot->linked_by_user_id === $viewer->id;
+        }
+
+        $linkedBy = $deal->documents()
+            ->where('documents.id', $document->id)
+            ->value('deal_documents.linked_by_user_id');
+
+        return $linkedBy !== null && (int) $linkedBy === $viewer->id;
     }
 }

@@ -179,6 +179,77 @@ class DealDocumentTest extends TestCase
             ->assertForbidden();
     }
 
+    public function test_non_owner_who_did_not_link_the_document_cannot_unlink_it(): void
+    {
+        [$entrepreneur, $investor, $deal] = $this->parties();
+        $document = Document::factory()->create(['owner_id' => $entrepreneur->id]);
+        $document->shares()->create([
+            'shared_with_user_id' => $investor->id,
+            'shared_by_user_id' => $entrepreneur->id,
+            'permission' => DocumentSharePermission::View,
+        ]);
+        $deal->documents()->attach($document->id, ['linked_by_user_id' => $entrepreneur->id]);
+
+        $this->actingAs($investor)
+            ->getJson("/api/v1/deals/{$deal->public_id}/documents")
+            ->assertOk()
+            ->assertJsonPath('data.0.canUnlink', false);
+
+        $this->actingAs($investor)
+            ->deleteJson("/api/v1/deals/{$deal->public_id}/documents/{$document->public_id}")
+            ->assertForbidden();
+
+        $this->assertDatabaseHas('deal_documents', [
+            'deal_id' => $deal->id,
+            'document_id' => $document->id,
+        ]);
+
+        $this->actingAs($entrepreneur)
+            ->getJson("/api/v1/deals/{$deal->public_id}/documents")
+            ->assertOk()
+            ->assertJsonPath('data.0.canUnlink', true);
+
+        $this->actingAs($entrepreneur)
+            ->deleteJson("/api/v1/deals/{$deal->public_id}/documents/{$document->public_id}")
+            ->assertOk();
+
+        $this->assertDatabaseMissing('deal_documents', [
+            'deal_id' => $deal->id,
+            'document_id' => $document->id,
+        ]);
+    }
+
+    public function test_participant_who_linked_a_shared_document_can_unlink_it(): void
+    {
+        [$entrepreneur, $investor, $deal] = $this->parties();
+        $document = Document::factory()->create(['owner_id' => $entrepreneur->id]);
+        $document->shares()->create([
+            'shared_with_user_id' => $investor->id,
+            'shared_by_user_id' => $entrepreneur->id,
+            'permission' => DocumentSharePermission::View,
+        ]);
+        $deal->documents()->attach($document->id, ['linked_by_user_id' => $investor->id]);
+
+        $this->actingAs($investor)
+            ->getJson("/api/v1/deals/{$deal->public_id}/documents")
+            ->assertOk()
+            ->assertJsonPath('data.0.canUnlink', true);
+
+        $this->actingAs($investor)
+            ->deleteJson("/api/v1/deals/{$deal->public_id}/documents/{$document->public_id}")
+            ->assertOk();
+
+        $this->assertDatabaseMissing('deal_documents', [
+            'deal_id' => $deal->id,
+            'document_id' => $document->id,
+        ]);
+        $this->assertDatabaseHas('deal_activities', [
+            'deal_id' => $deal->id,
+            'actor_id' => $investor->id,
+            'action' => DealActivityAction::DocumentUnlinked->value,
+        ]);
+    }
+
     public function test_terminal_deals_cannot_link_or_unlink_documents(): void
     {
         [$entrepreneur, $investor] = $this->parties();

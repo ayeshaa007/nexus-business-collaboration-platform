@@ -102,9 +102,10 @@ the previous token for that user.
 - Presence only counts unexpired sessions seen within
   `MEETING_PRESENCE_STALE_SECONDS` (default 20).
 - Media is encrypted in transit by WebRTC (DTLS-SRTP). The API never sees media.
-- No permanent provider credentials are stored or exposed. Static TURN
-  credentials, if configured, are only returned to authenticated participants and
-  should be replaced by time-limited TURN credentials in production.
+- No permanent provider credentials are stored or exposed. When TURN is
+  configured, each join response mints a short-lived coturn REST credential
+  scoped to that participant and expiry time; static credentials are never
+  returned.
 
 ## Configuration
 
@@ -121,16 +122,19 @@ defaults keep local development working.
 | `MEETING_PRESENCE_STALE_SECONDS` | `20` | Presence cutoff after the last heartbeat |
 | `MEETING_STUN_URLS` | `stun:stun.l.google.com:19302` | Comma-separated STUN URLs |
 | `MEETING_TURN_URLS` | empty | Comma-separated TURN URLs |
-| `MEETING_TURN_USERNAME` | empty | TURN username (all three TURN values required) |
-| `MEETING_TURN_CREDENTIAL` | empty | TURN credential |
+| `MEETING_TURN_SECRET` | empty | coturn REST shared secret used to mint per-participant credentials |
+| `MEETING_TURN_CREDENTIAL_TTL_SECONDS` | `3600` | Lifetime of issued TURN credentials |
 
 ### STUN, TURN and SFU in production
 
 - **STUN** (the default public Google server) is enough for many local and home
   networks. Self-host a STUN server for reliability and privacy.
 - **TURN** is required when either peer is behind a restrictive NAT/firewall.
-  Deploy coturn (or a managed TURN service), set the three `MEETING_TURN_*`
-  values, and prefer short-lived TURN credentials issued per participant.
+  Deploy coturn (or a managed TURN service) with `use-auth-secret` and
+  `static-auth-secret` set to `MEETING_TURN_SECRET`, then set `MEETING_TURN_URLS`.
+  Each join response includes a username of `{expiry}:{userPublicId}` and a
+  base64 HMAC-SHA1 credential valid until that expiry; rotate the shared secret
+  to invalidate outstanding credentials.
 - **SFU** (LiveKit, mediasoup, Janus, …) is not configured. Adopt one when rooms
   routinely exceed a handful of participants, when recording is required, or when
   bandwidth must be managed server-side. The backend contract (authorized join →
@@ -235,7 +239,8 @@ likewise unverified.
   glare/rollback handling keeps this non-fatal but it is not deduplicated.
 - Presence is heartbeat-based, so a participant disappears after the stale
   timeout rather than instantly on a hard disconnect.
-- Static TURN credentials are client-visible; use time-limited credentials.
+- TURN credentials are client-visible for the lifetime of their TTL; keep the
+  TTL short and rotate `MEETING_TURN_SECRET` if it leaks.
 - Camera/mic/screen media was not verified in this environment.
 
 ## Deployment checklist

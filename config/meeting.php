@@ -52,7 +52,28 @@ return [
         explode(',', (string) env('MEETING_TURN_URLS', '')),
     ))),
 
-    'turn_username' => env('MEETING_TURN_USERNAME'),
-    'turn_credential' => env('MEETING_TURN_CREDENTIAL'),
+    /*
+    | TURN credentials are minted per participant using the coturn REST API
+    | shared-secret scheme (time-limited username plus HMAC-SHA1 credential).
+    | A static username/credential must never be exposed to clients.
+    */
+    'turn_secret' => env('MEETING_TURN_SECRET'),
+    'turn_credential_ttl_seconds' => (int) env('MEETING_TURN_CREDENTIAL_TTL_SECONDS', 3600),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Meeting invitation abuse limits
+    |--------------------------------------------------------------------------
+    |
+    | Limits are scoped to an organizer/recipient pair. Pending invitations are
+    | counted across scheduled meetings so one organizer cannot flood a target's
+    | invitation list. The rolling window additionally caps how often the same
+    | recipient can be invited even if earlier invitations are removed.
+    |
+    */
+
+    'invitation_max_per_recipient' => (int) env('MEETING_INVITATION_MAX_PER_RECIPIENT', 10),
+    'invitation_window_minutes' => (int) env('MEETING_INVITATION_WINDOW_MINUTES', 60),
+    'pending_invitation_limit_per_recipient' => (int) env('MEETING_PENDING_INVITATION_LIMIT_PER_RECIPIENT', 5),
 
 ];

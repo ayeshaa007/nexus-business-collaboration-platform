@@ -186,7 +186,7 @@ class MeetingRoomService
             ],
             'participants' => $this->presence($room),
             'signalCursor' => $result['cursor'],
-            'iceServers' => $this->iceServers(),
+            'iceServers' => $this->iceServers($actor),
             'serverTime' => now()->toIso8601String(),
         ];
     }
@@ -537,9 +537,13 @@ class MeetingRoomService
     }
 
     /**
+     * Build ICE servers for one participant. TURN credentials use the coturn
+     * REST API shared-secret scheme: a time-limited username and an HMAC-SHA1
+     * credential derived from it. No reusable static credential is exposed.
+     *
      * @return array<int, array<string, mixed>>
      */
-    public function iceServers(): array
+    public function iceServers(?User $actor = null): array
     {
         $servers = [];
 
@@ -547,13 +551,17 @@ class MeetingRoomService
             $servers[] = ['urls' => config('meeting.stun_urls')];
         }
 
-        if (config('meeting.turn_urls') !== []
-            && filled(config('meeting.turn_username'))
-            && filled(config('meeting.turn_credential'))) {
+        $turnUrls = config('meeting.turn_urls', []);
+        $secret = (string) config('meeting.turn_secret', '');
+
+        if ($turnUrls !== [] && $secret !== '' && $actor !== null) {
+            $ttl = max(60, (int) config('meeting.turn_credential_ttl_seconds', 3600));
+            $username = now()->addSeconds($ttl)->getTimestamp().':'.$actor->public_id;
+
             $servers[] = [
-                'urls' => config('meeting.turn_urls'),
-                'username' => config('meeting.turn_username'),
-                'credential' => config('meeting.turn_credential'),
+                'urls' => $turnUrls,
+                'username' => $username,
+                'credential' => base64_encode(hash_hmac('sha1', $username, $secret, true)),
             ];
         }
 

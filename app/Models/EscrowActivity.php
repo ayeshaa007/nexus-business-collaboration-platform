@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Str;
+use LogicException;
 
 class EscrowActivity extends Model
 {
@@ -41,6 +42,14 @@ class EscrowActivity extends Model
     {
         static::creating(function (EscrowActivity $activity): void {
             $activity->public_id ??= (string) Str::ulid();
+        });
+
+        static::updating(function (): void {
+            throw new LogicException('Escrow activities are immutable.');
+        });
+
+        static::deleting(function (): void {
+            throw new LogicException('Escrow activities cannot be deleted.');
         });
     }
 

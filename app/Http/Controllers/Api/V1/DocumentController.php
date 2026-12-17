@@ -20,6 +20,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use RuntimeException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
@@ -102,6 +103,12 @@ class DocumentController extends Controller
 
         /** @var UploadedFile $file */
         $file = $request->file('file');
+        $incomingBytes = (int) $file->getSize();
+
+        // Reject obviously over-quota uploads before writing the file. The
+        // transaction below repeats the check while holding a user-row lock so
+        // parallel uploads cannot both slip past the quota.
+        $this->assertWithinQuota($owner, $incomingBytes);
 
         $disk = 'local';
         $extension = strtolower($file->getClientOriginalExtension());
@@ -114,7 +121,11 @@ class DocumentController extends Controller
         }
 
         try {
-            $document = DB::transaction(function () use ($owner, $file, $validated, $storedPath, $disk, $extension): Document {
+            $document = DB::transaction(function () use ($owner, $file, $validated, $storedPath, $disk, $extension, $incomingBytes): Document {
+                User::query()->whereKey($owner->id)->lockForUpdate()->first();
+
+                $this->assertWithinQuota($owner, $incomingBytes);
+
                 $document = Document::create([
                     'owner_id' => $owner->id,
                     'original_name' => $this->safeOriginalName($file->getClientOriginalName(), $extension),
@@ -215,6 +226,29 @@ class DocumentController extends Controller
                 ->where('shared_with_user_id', $viewer->id)
                 ->active(),
         ];
+    }
+
+    private function assertWithinQuota(User $owner, int $incomingBytes): void
+    {
+        $usage = Document::withTrashed()
+            ->where('owner_id', $owner->id)
+            ->selectRaw('COUNT(*) as total, COALESCE(SUM(size), 0) as bytes')
+            ->first();
+
+        $maxFiles = max(1, (int) config('documents.max_per_user', 100));
+        $maxBytes = max(1, (int) config('documents.max_storage_bytes_per_user', 268435456));
+
+        if ((int) ($usage->total ?? 0) >= $maxFiles) {
+            throw ValidationException::withMessages([
+                'file' => "You have reached the maximum of {$maxFiles} stored documents.",
+            ]);
+        }
+
+        if ((int) ($usage->bytes ?? 0) + $incomingBytes > $maxBytes) {
+            throw ValidationException::withMessages([
+                'file' => 'This upload would exceed your storage quota.',
+            ]);
+        }
     }
 
     private function safeOriginalName(string $name, string $extension): string

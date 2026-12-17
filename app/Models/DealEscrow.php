@@ -59,9 +59,20 @@ class DealEscrow extends Model
         });
 
         static::updating(function (DealEscrow $escrow): void {
-            if ($escrow->isDirty(['amount_minor', 'currency'])) {
-                throw new LogicException('Escrow amount and currency are immutable after creation.');
+            if ($escrow->isDirty([
+                'deal_id',
+                'initiated_by_id',
+                'funder_id',
+                'beneficiary_id',
+                'amount_minor',
+                'currency',
+            ])) {
+                throw new LogicException('Escrow financial terms are immutable after creation.');
             }
+        });
+
+        static::deleting(function (): void {
+            throw new LogicException('Escrows cannot be deleted.');
         });
     }
 

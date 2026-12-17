@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Str;
+use LogicException;
 
 class Wallet extends Model
 {
@@ -41,6 +42,16 @@ class Wallet extends Model
     {
         static::creating(function (Wallet $wallet): void {
             $wallet->public_id ??= (string) Str::ulid();
+        });
+
+        static::updating(function (Wallet $wallet): void {
+            if ($wallet->isDirty(['user_id', 'currency'])) {
+                throw new LogicException('Wallet owner and currency are immutable.');
+            }
+        });
+
+        static::deleting(function (): void {
+            throw new LogicException('Wallets cannot be deleted.');
         });
     }
 

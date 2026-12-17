@@ -635,6 +635,102 @@ class MeetingTest extends TestCase
         $this->assertSame('2027-01-15 14:00:00', $winterMeeting->starts_at->format('Y-m-d H:i:s'));
     }
 
+    public function test_pending_invitation_limit_caps_repeated_invitations_to_one_recipient(): void
+    {
+        config()->set('meeting.pending_invitation_limit_per_recipient', 2);
+        config()->set('meeting.invitation_max_per_recipient', 10);
+
+        [$organizer, $invitee] = $this->parties();
+        $other = User::factory()->investor()->create();
+
+        foreach (range(1, 2) as $index) {
+            $this->actingAs($organizer)
+                ->postJson('/api/v1/meetings', $this->payload($invitee, [
+                    'title' => 'Meeting '.$index,
+                ]))
+                ->assertCreated();
+        }
+
+        $this->actingAs($organizer)
+            ->postJson('/api/v1/meetings', $this->payload($invitee, ['title' => 'One too many']))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('participantIds');
+
+        $this->assertDatabaseCount('meetings', 2);
+
+        // Another recipient is unaffected.
+        $this->actingAs($organizer)
+            ->postJson('/api/v1/meetings', $this->payload($other))
+            ->assertCreated();
+    }
+
+    public function test_pending_invitation_limit_also_applies_when_adding_participants(): void
+    {
+        config()->set('meeting.pending_invitation_limit_per_recipient', 1);
+        config()->set('meeting.invitation_max_per_recipient', 10);
+
+        [$organizer, $blocked] = $this->parties();
+        $other = User::factory()->investor()->create();
+
+        $this->actingAs($organizer)
+            ->postJson('/api/v1/meetings', $this->payload($blocked, ['title' => 'Existing invite']))
+            ->assertCreated();
+
+        $this->actingAs($organizer)
+            ->postJson('/api/v1/meetings', $this->payload($other, ['title' => 'Second meeting']))
+            ->assertCreated();
+
+        $secondMeeting = Meeting::query()->where('title', 'Second meeting')->firstOrFail();
+
+        $this->actingAs($organizer)
+            ->postJson("/api/v1/meetings/{$secondMeeting->public_id}/participants", [
+                'participantIds' => [$blocked->public_id],
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('participantIds');
+
+        $this->assertDatabaseMissing('meeting_participants', [
+            'meeting_id' => $secondMeeting->id,
+            'user_id' => $blocked->id,
+        ]);
+    }
+
+    public function test_meeting_invitation_rate_limit_is_scoped_to_organizer_and_recipient(): void
+    {
+        config()->set('meeting.invitation_max_per_recipient', 2);
+        config()->set('meeting.invitation_window_minutes', 60);
+        config()->set('meeting.pending_invitation_limit_per_recipient', 10);
+
+        [$organizer, $invitee] = $this->parties();
+        $other = User::factory()->investor()->create();
+
+        foreach (range(1, 2) as $index) {
+            $this->actingAs($organizer)
+                ->postJson('/api/v1/meetings', $this->payload($invitee, [
+                    'title' => 'Invite '.$index,
+                ]))
+                ->assertCreated();
+        }
+
+        $this->actingAs($organizer)
+            ->postJson('/api/v1/meetings', $this->payload($invitee, ['title' => 'Too fast']))
+            ->assertStatus(429)
+            ->assertHeader('Retry-After');
+
+        $this->assertDatabaseCount('meetings', 2);
+
+        // A different recipient still has their own allowance.
+        $this->actingAs($organizer)
+            ->postJson('/api/v1/meetings', $this->payload($other))
+            ->assertCreated();
+
+        $this->travel(61)->minutes();
+
+        $this->actingAs($organizer)
+            ->postJson('/api/v1/meetings', $this->payload($invitee, ['title' => 'After the window']))
+            ->assertCreated();
+    }
+
     public function test_meeting_creation_rolls_back_when_notification_delivery_fails(): void
     {
         [$organizer, $invitee] = $this->parties();

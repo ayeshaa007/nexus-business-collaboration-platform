@@ -6,6 +6,7 @@ use App\Enums\DealActivityAction;
 use App\Models\Deal;
 use App\Models\Document;
 use App\Models\User;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -78,10 +79,17 @@ class DealDocumentService
 
             $linked = $locked->documents()
                 ->where('documents.id', $document->id)
-                ->exists();
+                ->first();
 
-            if (! $linked) {
+            if ($linked === null) {
                 abort(404);
+            }
+
+            if (! $document->isOwnedBy($actor)
+                && (int) $linked->pivot->linked_by_user_id !== $actor->id) {
+                throw new AuthorizationException(
+                    'Only the document owner or the participant who linked it can unlink this document.',
+                );
             }
 
             $locked->documents()->detach($document->id);

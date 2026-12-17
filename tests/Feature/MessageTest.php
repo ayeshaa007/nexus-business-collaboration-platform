@@ -269,4 +269,48 @@ class MessageTest extends TestCase
             ->getJson('/api/v1/conversations/'.$conversationId.'/messages')
             ->assertForbidden();
     }
+
+    public function test_messages_are_throttled_per_sender_and_recipient(): void
+    {
+        config()->set('messaging.max_per_recipient_per_minute', 2);
+
+        $investor = User::factory()->investor()->create();
+        $firstRecipient = User::factory()->entrepreneur()->create();
+        $secondRecipient = User::factory()->entrepreneur()->create();
+        $firstConversation = $this->createConversation($investor, $firstRecipient);
+        $secondConversation = $this->createConversation($investor, $secondRecipient);
+
+        foreach (range(1, 2) as $index) {
+            $this->actingAs($investor)
+                ->postJson('/api/v1/conversations/'.$firstConversation.'/messages', [
+                    'body' => 'Message '.$index,
+                ])
+                ->assertCreated();
+        }
+
+        $this->actingAs($investor)
+            ->postJson('/api/v1/conversations/'.$firstConversation.'/messages', [
+                'body' => 'One too many',
+            ])
+            ->assertStatus(429)
+            ->assertHeader('Retry-After');
+
+        $this->assertDatabaseMissing('messages', ['body' => 'One too many']);
+
+        // Another recipient has a separate allowance.
+        $this->actingAs($investor)
+            ->postJson('/api/v1/conversations/'.$secondConversation.'/messages', [
+                'body' => 'Different recipient',
+            ])
+            ->assertCreated();
+
+        // The first recipient accepts messages again after the window passes.
+        $this->travel(61)->seconds();
+
+        $this->actingAs($investor)
+            ->postJson('/api/v1/conversations/'.$firstConversation.'/messages', [
+                'body' => 'After the window',
+            ])
+            ->assertCreated();
+    }
 }
