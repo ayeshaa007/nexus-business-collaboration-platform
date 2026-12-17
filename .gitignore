@@ -1,0 +1,49 @@
+# Environment files and local credentials must never be committed.
+.env
+.env.*
+**/.env
+**/.env.*
+!**/.env.example
+
+# Dependencies
+vendor/
+**/vendor/
+node_modules/
+**/node_modules/
+
+# Generated build output
+dist/
+**/dist/
+**/public/build/
+**/public/hot
+**/public/storage
+
+# Runtime data, logs, caches and local databases
+*.log
+**/*.log
+.phpunit.result.cache
+**/.phpunit.result.cache
+.phpunit.cache/
+**/.phpunit.cache/
+**/storage/*.key
+**/storage/logs/*
+**/storage/framework/cache/*
+**/storage/framework/sessions/*
+**/storage/framework/testing/*
+**/storage/framework/views/*
+**/bootstrap/cache/*.php
+**/database/*.sqlite
+**/database/*.sqlite-*
+
+# Local tooling and operating-system files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+.zed/
+.cursor/
+.codex/
+.phpactor.json
+/auth.json
+Homestead.json
+Homestead.yaml
