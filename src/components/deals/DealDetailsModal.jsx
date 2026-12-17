@@ -1074,7 +1074,7 @@ export const DealDetailsModal = ({ isOpen, dealId, onClose, onChanged }) => {
                                 Download
                               </Button>
                             )}
-                            {deal.permissions?.linkDocument && (
+                            {document.canUnlink && (
                               <Button
                                 size="xs"
                                 variant="ghost"

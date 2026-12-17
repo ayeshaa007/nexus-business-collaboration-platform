@@ -85,3 +85,9 @@ test('frontend models preserve backend lock and partial escrow flags', () => {
   assert.match(apiModels, /financialTermsLocked:/);
   assert.match(apiModels, /isPartial: Boolean\(escrow\.isPartial\)/);
 });
+
+test('deal documents only show unlink when the backend marks the document unlinkable', () => {
+  assert.match(dealDetailsModal, /\{document\.canUnlink && \(/);
+  assert.equal((dealDetailsModal.match(/deal\.permissions\?\.linkDocument && \(/g) || []).length, 1);
+  assert.match(apiModels, /\.\.\.document/);
+});
