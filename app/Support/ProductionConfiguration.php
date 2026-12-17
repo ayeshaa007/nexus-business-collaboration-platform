@@ -49,6 +49,14 @@ final class ProductionConfiguration
             $issues[] = 'APP_URL must use https:// in production.';
         }
 
+        $frontendUrl = (string) config('app.frontend_url', '');
+
+        if (! self::isHttpsUrl($frontendUrl)) {
+            $issues[] = 'FRONTEND_URL must be a valid https:// URL in production.';
+        } elseif (self::isLocalHost($frontendUrl)) {
+            $issues[] = 'FRONTEND_URL must not point at a local development host.';
+        }
+
         $origins = array_map('strval', (array) config('cors.allowed_origins', []));
 
         if ($origins === [] || in_array('*', $origins, true)) {
@@ -58,6 +66,17 @@ final class ProductionConfiguration
         foreach ($origins as $origin) {
             if (self::isLocalHost($origin)) {
                 $issues[] = 'CORS_ALLOWED_ORIGINS must not contain local development origins.';
+                break;
+            }
+        }
+
+        foreach ($origins as $origin) {
+            if ($origin === '*' || self::isLocalHost($origin)) {
+                continue;
+            }
+
+            if (! self::isHttpsUrl($origin)) {
+                $issues[] = 'CORS_ALLOWED_ORIGINS must use https:// for every origin.';
                 break;
             }
         }
@@ -104,6 +123,16 @@ final class ProductionConfiguration
         }
 
         return $issues;
+    }
+
+    private static function isHttpsUrl(string $value): bool
+    {
+        $parts = parse_url($value);
+
+        return is_array($parts)
+            && strtolower((string) ($parts['scheme'] ?? '')) === 'https'
+            && isset($parts['host'])
+            && $parts['host'] !== '';
     }
 
     private static function isLocalHost(string $value): bool

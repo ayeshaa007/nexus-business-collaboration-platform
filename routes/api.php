@@ -37,21 +37,21 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
             ->middleware('throttle:10,1')
             ->name('register');
         Route::post('login', [AuthController::class, 'login'])
-            ->middleware('throttle:auth')
+            ->middleware('throttle:login')
             ->name('login');
         Route::post('forgot-password', [AuthController::class, 'forgotPassword'])
-            ->middleware('throttle:auth')
+            ->middleware('throttle:password-reset')
             ->name('password.email');
         Route::post('reset-password', [AuthController::class, 'resetPassword'])
-            ->middleware('throttle:auth')
+            ->middleware('throttle:password-reset')
             ->name('password.reset');
 
         Route::middleware('auth:sanctum')->group(function (): void {
             Route::get('email/verify/{id}/{hash}', [EmailVerificationController::class, 'verify'])
-                ->middleware(['signed', 'throttle:auth'])
+                ->middleware(['signed', 'throttle:email-verification'])
                 ->name('email.verify');
             Route::post('email/verification-notification', [EmailVerificationController::class, 'resend'])
-                ->middleware('throttle:auth')
+                ->middleware('throttle:email-verification')
                 ->name('email.resend');
 
             Route::get('me', [AuthController::class, 'me'])->name('me');

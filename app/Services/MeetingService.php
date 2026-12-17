@@ -12,12 +12,12 @@ use App\Models\Meeting;
 use App\Models\MeetingParticipant;
 use App\Models\User;
 use App\Support\MeetingSchedule;
+use App\Support\RateLimitGuard;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\ValidationException;
 
 class MeetingService
@@ -465,24 +465,18 @@ class MeetingService
 
         $maxAttempts = max(1, (int) config('meeting.invitation_max_per_recipient', 10));
         $decaySeconds = max(1, (int) config('meeting.invitation_window_minutes', 60)) * 60;
-        $keys = [];
 
         foreach ($participants as $participant) {
             $key = 'meeting-invitations:'.$actor->id.':'.$participant->id;
+            $retryAfter = RateLimitGuard::consume($key, $maxAttempts, $decaySeconds);
 
-            if (RateLimiter::tooManyAttempts($key, $maxAttempts)) {
+            if ($retryAfter !== null) {
                 throw new ThrottleRequestsException('Too many meeting invitations have been sent to this participant.', null, [
-                    'Retry-After' => RateLimiter::availableIn($key),
+                    'Retry-After' => $retryAfter,
                     'X-RateLimit-Limit' => $maxAttempts,
                     'X-RateLimit-Remaining' => 0,
                 ]);
             }
-
-            $keys[] = $key;
-        }
-
-        foreach ($keys as $key) {
-            RateLimiter::hit($key, $decaySeconds);
         }
     }
 

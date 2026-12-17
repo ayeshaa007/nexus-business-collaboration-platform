@@ -52,11 +52,19 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute(120)->by($this->meetingRoomKey($request));
         });
 
-        // Brute-force protection keyed by the attempted account and IP, not just IP.
-        RateLimiter::for('auth', function (Request $request): Limit {
-            $email = Str::lower((string) $request->input('email', ''));
+        // Brute-force protection keyed by the attempted account and IP, not
+        // just IP. Login, password reset, and email verification use separate
+        // limiter buckets so one flow cannot lock out another.
+        RateLimiter::for('login', function (Request $request): Limit {
+            return Limit::perMinute(5)->by($this->accountThrottleKey($request));
+        });
 
-            return Limit::perMinute(5)->by($email.'|'.$request->ip());
+        RateLimiter::for('password-reset', function (Request $request): Limit {
+            return Limit::perMinute(5)->by($this->accountThrottleKey($request));
+        });
+
+        RateLimiter::for('email-verification', function (Request $request): Limit {
+            return Limit::perMinute(5)->by($this->emailVerificationThrottleKey($request));
         });
 
         // Emailed reset links must open the React SPA, not a backend Blade view.
@@ -97,6 +105,30 @@ class AppServiceProvider extends ServiceProvider
 
         return in_array('throttle:signalling', $middleware, true)
             || in_array('throttle:presence', $middleware, true);
+    }
+
+    private function accountThrottleKey(Request $request): string
+    {
+        $email = Str::lower(trim((string) $request->input('email', '')));
+
+        return $email.'|'.$request->ip();
+    }
+
+    private function emailVerificationThrottleKey(Request $request): string
+    {
+        $userId = $request->user()?->getAuthIdentifier();
+
+        if ($userId !== null) {
+            return 'user:'.$userId.'|'.$request->ip();
+        }
+
+        $routeId = $request->route('id');
+
+        if (is_scalar($routeId) && (string) $routeId !== '') {
+            return 'user:'.$routeId.'|'.$request->ip();
+        }
+
+        return $this->accountThrottleKey($request);
     }
 
     /**

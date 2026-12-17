@@ -13,6 +13,7 @@ class MeetingSignal extends Model
      */
     protected $fillable = [
         'meeting_room_id',
+        'room_sequence',
         'sender_id',
         'target_user_id',
         'type',
@@ -26,6 +27,7 @@ class MeetingSignal extends Model
     protected function casts(): array
     {
         return [
+            'room_sequence' => 'integer',
             'type' => MeetingSignalType::class,
             'payload' => 'array',
             'expires_at' => 'datetime',

@@ -17,7 +17,7 @@ class MeetingSignalResource extends JsonResource
     public function toArray(Request $request): array
     {
         return [
-            'id' => $this->id,
+            'id' => (int) $this->room_sequence,
             'type' => $this->type->value,
             'senderId' => $this->sender?->public_id,
             'targetId' => $this->target?->public_id,

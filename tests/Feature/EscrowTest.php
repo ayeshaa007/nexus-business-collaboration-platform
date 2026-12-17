@@ -1056,7 +1056,10 @@ class EscrowTest extends TestCase
     private function queryBindingSequence(array $log, string $needle): array
     {
         return collect($log)
-            ->filter(fn (array $entry): bool => str_contains((string) $entry['query'], $needle))
+            ->filter(fn (array $entry): bool => str_contains(
+                str_replace('`', '"', (string) $entry['query']),
+                $needle,
+            ))
             ->map(fn (array $entry): int => (int) ($entry['bindings'][0] ?? 0))
             ->values()
             ->all();
@@ -1068,7 +1071,7 @@ class EscrowTest extends TestCase
     private function firstQueryIndex(array $log, string $needle, ?int $binding = null): ?int
     {
         foreach ($log as $index => $entry) {
-            if (! str_contains((string) $entry['query'], $needle)) {
+            if (! str_contains(str_replace('`', '"', (string) $entry['query']), $needle)) {
                 continue;
             }
 

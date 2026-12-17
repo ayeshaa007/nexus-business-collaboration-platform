@@ -11,11 +11,11 @@ use App\Http\Responses\ApiResponse;
 use App\Models\Conversation;
 use App\Models\Message;
 use App\Models\User;
+use App\Support\RateLimitGuard;
 use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Facades\RateLimiter;
 
 class MessageController extends Controller
 {
@@ -112,14 +112,14 @@ class MessageController extends Controller
         $maxAttempts = max(1, (int) config('messaging.max_per_recipient_per_minute', 20));
         $decaySeconds = max(1, (int) config('messaging.decay_seconds', 60));
 
-        if (RateLimiter::tooManyAttempts($key, $maxAttempts)) {
+        $retryAfter = RateLimitGuard::consume($key, $maxAttempts, $decaySeconds);
+
+        if ($retryAfter !== null) {
             throw new ThrottleRequestsException('Too many messages to this recipient.', null, [
-                'Retry-After' => RateLimiter::availableIn($key),
+                'Retry-After' => $retryAfter,
                 'X-RateLimit-Limit' => $maxAttempts,
                 'X-RateLimit-Remaining' => 0,
             ]);
         }
-
-        RateLimiter::hit($key, $decaySeconds);
     }
 }

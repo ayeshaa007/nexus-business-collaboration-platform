@@ -15,6 +15,7 @@ class ProductionConfigurationTest extends TestCase
             'app.env' => 'production',
             'app.debug' => false,
             'app.url' => 'https://api.example.com',
+            'app.frontend_url' => 'https://app.example.com',
             'session.secure' => true,
             'session.encrypt' => true,
             'session.http_only' => true,
@@ -69,6 +70,46 @@ class ProductionConfigurationTest extends TestCase
         $this->artisan('security:check')
             ->expectsOutput('Production security configuration looks safe.')
             ->assertExitCode(0);
+    }
+
+    public function test_security_check_rejects_plain_http_cors_origins(): void
+    {
+        config($this->safeProductionConfig());
+        config(['cors.allowed_origins' => ['http://app.example.com']]);
+
+        $this->artisan('security:check')
+            ->expectsOutputToContain('CORS_ALLOWED_ORIGINS must use https:// for every origin.')
+            ->assertExitCode(1);
+    }
+
+    public function test_security_check_rejects_local_cors_origins(): void
+    {
+        config($this->safeProductionConfig());
+        config(['cors.allowed_origins' => ['https://localhost:5173']]);
+
+        $this->artisan('security:check')
+            ->expectsOutputToContain('CORS_ALLOWED_ORIGINS must not contain local development origins.')
+            ->assertExitCode(1);
+    }
+
+    public function test_security_check_rejects_plain_http_frontend_url(): void
+    {
+        config($this->safeProductionConfig());
+        config(['app.frontend_url' => 'http://app.example.com']);
+
+        $this->artisan('security:check')
+            ->expectsOutputToContain('FRONTEND_URL must be a valid https:// URL in production.')
+            ->assertExitCode(1);
+    }
+
+    public function test_security_check_rejects_local_frontend_url(): void
+    {
+        config($this->safeProductionConfig());
+        config(['app.frontend_url' => 'https://localhost:5173']);
+
+        $this->artisan('security:check')
+            ->expectsOutputToContain('FRONTEND_URL must not point at a local development host.')
+            ->assertExitCode(1);
     }
 
     public function test_security_check_is_advisory_outside_production(): void

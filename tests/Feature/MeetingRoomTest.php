@@ -8,6 +8,7 @@ use App\Enums\MeetingStatus;
 use App\Enums\MeetingType;
 use App\Models\Meeting;
 use App\Models\MeetingRoom;
+use App\Models\MeetingSignal;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -338,18 +339,22 @@ class MeetingRoomTest extends TestCase
             ->assertCreated()
             ->assertJsonPath('data.signal.type', 'offer');
 
-        $this->actingAs($invitee)
+        $inviteePoll = $this->actingAs($invitee)
             ->getJson("/api/v1/meeting-rooms/{$roomId}/signals?since=0", ['X-Meeting-Token' => $inviteeToken])
             ->assertOk()
             ->assertJsonCount(1, 'data.signals')
             ->assertJsonPath('data.signals.0.type', 'offer')
-            ->assertJsonPath('data.signals.0.senderId', $organizer->public_id)
-            ->assertJsonPath('data.cursor', 1);
+            ->assertJsonPath('data.signals.0.senderId', $organizer->public_id);
+
+        $firstCursor = (int) $inviteePoll->json('data.cursor');
+        $this->assertGreaterThan(0, $firstCursor);
+        $this->assertSame($firstCursor, (int) $inviteePoll->json('data.signals.0.id'));
 
         $this->actingAs($organizer)
             ->getJson("/api/v1/meeting-rooms/{$roomId}/signals?since=0", ['X-Meeting-Token' => $organizerToken])
             ->assertOk()
-            ->assertJsonCount(0, 'data.signals');
+            ->assertJsonCount(0, 'data.signals')
+            ->assertJsonPath('data.cursor', 0);
 
         $this->actingAs($invitee)
             ->postJson("/api/v1/meeting-rooms/{$roomId}/signals", [
@@ -359,11 +364,15 @@ class MeetingRoomTest extends TestCase
             ], ['X-Meeting-Token' => $inviteeToken])
             ->assertCreated();
 
-        $this->actingAs($organizer)
-            ->getJson("/api/v1/meeting-rooms/{$roomId}/signals?since=1", ['X-Meeting-Token' => $organizerToken])
+        $organizerPoll = $this->actingAs($organizer)
+            ->getJson("/api/v1/meeting-rooms/{$roomId}/signals?since={$firstCursor}", ['X-Meeting-Token' => $organizerToken])
             ->assertOk()
             ->assertJsonCount(1, 'data.signals')
             ->assertJsonPath('data.signals.0.type', 'answer');
+
+        $secondCursor = (int) $organizerPoll->json('data.cursor');
+        $this->assertGreaterThan($firstCursor, $secondCursor);
+        $this->assertSame($secondCursor, (int) $organizerPoll->json('data.signals.0.id'));
 
         $this->actingAs($organizer)
             ->postJson("/api/v1/meeting-rooms/{$roomId}/signals", [
@@ -372,11 +381,13 @@ class MeetingRoomTest extends TestCase
             ], ['X-Meeting-Token' => $organizerToken])
             ->assertCreated();
 
-        $this->actingAs($invitee)
-            ->getJson("/api/v1/meeting-rooms/{$roomId}/signals?since=2", ['X-Meeting-Token' => $inviteeToken])
+        $inviteePollAfterMedia = $this->actingAs($invitee)
+            ->getJson("/api/v1/meeting-rooms/{$roomId}/signals?since={$secondCursor}", ['X-Meeting-Token' => $inviteeToken])
             ->assertOk()
             ->assertJsonCount(1, 'data.signals')
             ->assertJsonPath('data.signals.0.type', 'media_state');
+
+        $this->assertGreaterThan($secondCursor, (int) $inviteePollAfterMedia->json('data.cursor'));
 
         $this->actingAs($organizer)
             ->postJson("/api/v1/meeting-rooms/{$roomId}/signals", [
@@ -415,6 +426,85 @@ class MeetingRoomTest extends TestCase
         $this->actingAs($outsider)
             ->getJson("/api/v1/meeting-rooms/{$roomId}/signals?since=0", ['X-Meeting-Token' => $organizerToken])
             ->assertUnauthorized();
+    }
+
+    public function test_signal_cursors_are_scoped_to_each_room(): void
+    {
+        [$organizerA, $inviteeA, $meetingA] = $this->meetingWithInvitee();
+        [$organizerB, $inviteeB, $meetingB] = $this->meetingWithInvitee();
+
+        $this->actingAs($organizerA)
+            ->postJson("/api/v1/meetings/{$meetingA->public_id}/room/start")
+            ->assertCreated();
+        $this->actingAs($organizerB)
+            ->postJson("/api/v1/meetings/{$meetingB->public_id}/room/start")
+            ->assertCreated();
+
+        $tokenA = $this->actingAs($organizerA)
+            ->postJson("/api/v1/meetings/{$meetingA->public_id}/room/join")
+            ->assertOk();
+
+        $inviteeTokenA = $this->actingAs($inviteeA)
+            ->postJson("/api/v1/meetings/{$meetingA->public_id}/room/join")
+            ->assertOk()
+            ->json('data.session.token');
+
+        $roomIdA = $tokenA->json('data.room.id');
+        $tokenA = $tokenA->json('data.session.token');
+
+        $tokenB = $this->actingAs($organizerB)
+            ->postJson("/api/v1/meetings/{$meetingB->public_id}/room/join")
+            ->assertOk();
+
+        $inviteeTokenB = $this->actingAs($inviteeB)
+            ->postJson("/api/v1/meetings/{$meetingB->public_id}/room/join")
+            ->assertOk()
+            ->json('data.session.token');
+
+        $roomIdB = $tokenB->json('data.room.id');
+        $tokenB = $tokenB->json('data.session.token');
+
+        // Advance the global signal id sequence in another room first.
+        $this->actingAs($organizerB)
+            ->postJson("/api/v1/meeting-rooms/{$roomIdB}/signals", [
+                'type' => 'media_state',
+                'payload' => ['micOn' => true, 'camOn' => true],
+            ], ['X-Meeting-Token' => $tokenB])
+            ->assertCreated()
+            ->assertJsonPath('data.signal.id', 1);
+
+        $roomASignal = $this->actingAs($organizerA)
+            ->postJson("/api/v1/meeting-rooms/{$roomIdA}/signals", [
+                'type' => 'offer',
+                'targetId' => $inviteeA->public_id,
+                'payload' => ['sdp' => 'offer-sdp'],
+            ], ['X-Meeting-Token' => $tokenA])
+            ->assertCreated();
+
+        $this->assertSame(1, (int) $roomASignal->json('data.signal.id'));
+        $this->assertGreaterThan(
+            (int) $roomASignal->json('data.signal.id'),
+            (int) MeetingSignal::query()
+                ->where('meeting_room_id', MeetingRoom::query()->where('public_id', $roomIdA)->value('id'))
+                ->value('id'),
+        );
+
+        $this->actingAs($inviteeA)
+            ->getJson("/api/v1/meeting-rooms/{$roomIdA}/signals?since=0", ['X-Meeting-Token' => $inviteeTokenA])
+            ->assertOk()
+            ->assertJsonCount(1, 'data.signals')
+            ->assertJsonPath('data.signals.0.id', 1)
+            ->assertJsonPath('data.cursor', 1);
+
+        // The other room's sequence is independent even though it holds a
+        // later global primary key.
+        $this->actingAs($inviteeB)
+            ->getJson("/api/v1/meeting-rooms/{$roomIdB}/signals?since=0", ['X-Meeting-Token' => $inviteeTokenB])
+            ->assertOk()
+            ->assertJsonCount(1, 'data.signals')
+            ->assertJsonPath('data.signals.0.type', 'media_state')
+            ->assertJsonPath('data.signals.0.id', 1)
+            ->assertJsonPath('data.cursor', 1);
     }
 
     public function test_session_descriptions_keep_their_crlf_terminator(): void

@@ -159,7 +159,7 @@ class MeetingRoomService
 
             $cursor = (int) MeetingSignal::query()
                 ->where('meeting_room_id', $room->id)
-                ->max('id');
+                ->max('room_sequence');
 
             return [
                 'room' => $room,
@@ -369,7 +369,7 @@ class MeetingRoomService
 
         $signals = MeetingSignal::query()
             ->where('meeting_room_id', $room->id)
-            ->where('id', '>', $since)
+            ->where('room_sequence', '>', $since)
             ->where('sender_id', '!=', $actor->id)
             ->where('expires_at', '>', now())
             ->where(function ($query) use ($actor): void {
@@ -377,13 +377,13 @@ class MeetingRoomService
                     ->orWhere('target_user_id', $actor->id);
             })
             ->with(['sender', 'target'])
-            ->orderBy('id')
+            ->orderBy('room_sequence')
             ->limit(100)
             ->get();
 
         $cursor = $signals->isEmpty()
             ? $since
-            : (int) $signals->last()->id;
+            : (int) $signals->last()->room_sequence;
 
         return [
             'signals' => MeetingSignalResource::collection($signals)->resolve(),
@@ -436,7 +436,7 @@ class MeetingRoomService
             }
         }
 
-        $signal = $room->signals()->create([
+        $signal = $this->createSignal($room, [
             'sender_id' => $actor->id,
             'target_user_id' => $target?->id,
             'type' => $type,
@@ -642,12 +642,35 @@ class MeetingRoomService
         MeetingSignalType $type,
         array $payload,
     ): void {
-        $room->signals()->create([
+        $this->createSignal($room, [
             'sender_id' => $actor?->id ?? $room->started_by_id ?? $room->meeting->organizer_id,
             'target_user_id' => null,
             'type' => $type,
             'payload' => $payload,
             'expires_at' => now()->addMinutes((int) config('meeting.signal_retention_minutes')),
         ]);
+    }
+
+    /**
+     * Allocate the next room-local signal sequence while serializing concurrent
+     * sends to the same room, so cursors never expose the global signal id.
+     *
+     * @param  array<string, mixed>  $attributes
+     */
+    private function createSignal(MeetingRoom $room, array $attributes): MeetingSignal
+    {
+        return DB::transaction(function () use ($room, $attributes): MeetingSignal {
+            /** @var MeetingRoom $locked */
+            $locked = MeetingRoom::query()->whereKey($room->id)->lockForUpdate()->firstOrFail();
+
+            $nextSequence = (int) MeetingSignal::query()
+                ->where('meeting_room_id', $locked->id)
+                ->max('room_sequence') + 1;
+
+            return $locked->signals()->create([
+                ...$attributes,
+                'room_sequence' => $nextSequence,
+            ]);
+        });
     }
 }
