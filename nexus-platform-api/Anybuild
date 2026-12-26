@@ -1,0 +1,65 @@
+# Custom Anybuild definition for the Nexus Laravel API.
+# Wasmer's Root Directory must remain "nexus-platform-api".
+
+load("//anybuild/tools:laravel.bzl", "laravel_config", "laravel_prepare")
+load("//anybuild/tools:node.bzl", "node_build_step", "node_install_steps", "node_toolchain")
+load("//anybuild/tools:php.bzl", "php_build", "php_serve")
+
+config = laravel_config(
+    schema = 1,
+    node_package_manager = "npm",
+    node_version = "24",
+    npm_version = "11",
+    node_build_command = "npm run build",
+    php_framework = "laravel",
+    composer_enable = True,
+    composer_build_script = "post-update-cmd",
+    php_version = "8.3.29",
+    php_public_dir = "public",
+)
+
+app = mount("app")
+assets = mount("assets")
+node_tc = node_toolchain(config, serving = False)
+
+# Copy the Laravel project into the app mount before Composer runs.
+# Never include local secrets or locally installed dependencies.
+ignore = [
+    ".git",
+    "node_modules",
+    "vendor",
+    ".env",
+    ".env.testing",
+    ".env.backup",
+    ".env.production",
+    ".anybuild",
+]
+
+# Compose the Laravel PHP build with the same Node install/build phases
+# used by Anybuild's Laravel provider, while retaining the LMS source-staging
+# workaround that ensures composer.json exists in the build working directory.
+build = php_build(
+    config,
+    app = app,
+    assets = assets,
+    build_pre = [
+        copy(".", app.path, ignore = ignore),
+    ],
+    extra_use_deps = node_tc.build_deps,
+    after_install = node_install_steps(config),
+    after_build = node_build_step(config, serving = False, static = True),
+    extra_ignore = ignore + ["node_modules"],
+)
+
+# Do not run migrations automatically. Configure the production database
+# and review pending migrations before running "php artisan migrate --force".
+php_serve(
+    config,
+    build,
+    name = "nexus-platform-api",
+    provider = "laravel",
+    commands = {
+        "start": "php -S 0.0.0.0:$PORT -t public",
+    },
+    prepare = laravel_prepare(config, build.app),
+)
