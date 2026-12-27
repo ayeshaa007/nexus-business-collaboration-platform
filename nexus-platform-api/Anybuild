@@ -1,0 +1,50 @@
+# Project-level Anybuild definition for the Laravel API in nexus-platform-api/.
+# Wasmer Root Directory must remain "nexus-platform-api" so this file is discovered.
+
+load("//anybuild/tools:laravel.bzl", "laravel_config", "laravel_prepare")
+load("//anybuild/tools:php.bzl", "php_build", "php_serve")
+
+config = laravel_config(
+    schema = 1,
+    php_framework = "laravel",
+    composer_enable = True,
+    composer_build_script = "post-update-cmd",
+    php_version = "8.3.29",
+    php_public_dir = "public",
+)
+
+app = mount("app")
+
+# Local environment files must never be copied into the deployment artifact.
+ignore = [
+    ".git",
+    "node_modules",
+    "vendor",
+    ".env",
+    ".env.testing",
+    ".env.backup",
+    ".env.production",
+    ".anybuild",
+]
+
+# Copy only the Laravel API source into /app before Composer runs.
+build = php_build(
+    config,
+    app = app,
+    build_pre = [
+        copy(".", app.path, ignore = ignore),
+    ],
+    extra_ignore = ignore,
+)
+
+# No migration runs until a production database is configured.
+php_serve(
+    config,
+    build,
+    name = "nexus-platform-api",
+    provider = "laravel",
+    commands = {
+        "start": "php -S 0.0.0.0:$PORT -t public",
+    },
+    prepare = laravel_prepare(config, build.app),
+)
