@@ -1,16 +1,11 @@
-# Custom Anybuild definition for the Nexus Laravel API.
-# Wasmer's Root Directory must remain "nexus-platform-api".
+# Project-level Anybuild definition for the Nexus Laravel API.
+# Wasmer Root Directory must remain "nexus-platform-api".
 
 load("//anybuild/tools:laravel.bzl", "laravel_config", "laravel_prepare")
-load("//anybuild/tools:node.bzl", "node_build_step", "node_install_steps", "node_toolchain")
 load("//anybuild/tools:php.bzl", "php_build", "php_serve")
 
 config = laravel_config(
     schema = 1,
-    node_package_manager = "npm",
-    node_version = "24",
-    npm_version = "11",
-    node_build_command = "npm run build",
     php_framework = "laravel",
     composer_enable = True,
     composer_build_script = "post-update-cmd",
@@ -19,11 +14,9 @@ config = laravel_config(
 )
 
 app = mount("app")
-assets = mount("assets")
-node_tc = node_toolchain(config, serving = False)
 
-# Copy the Laravel project into the app mount before Composer runs.
-# Never include local secrets or locally installed dependencies.
+# Local environment files and installed dependencies must never enter
+# the deployment artifact.
 ignore = [
     ".git",
     "node_modules",
@@ -35,24 +28,20 @@ ignore = [
     ".anybuild",
 ]
 
-# Compose the Laravel PHP build with the same Node install/build phases
-# used by Anybuild's Laravel provider, while retaining the LMS source-staging
-# workaround that ensures composer.json exists in the build working directory.
+# Match the proven LMS deployment configuration: stage the complete
+# Laravel source into /app before Composer runs. The React frontend is
+# deployed separately, so this API does not need a Node/Vite build.
 build = php_build(
     config,
     app = app,
-    assets = assets,
     build_pre = [
         copy(".", app.path, ignore = ignore),
     ],
-    extra_use_deps = node_tc.build_deps,
-    after_install = node_install_steps(config),
-    after_build = node_build_step(config, serving = False, static = True),
-    extra_ignore = ignore + ["node_modules"],
+    extra_ignore = ignore,
 )
 
-# Do not run migrations automatically. Configure the production database
-# and review pending migrations before running "php artisan migrate --force".
+# Serve Laravel's public directory on the port Anybuild provides ($PORT).
+# Do not run database migrations until the production DB is configured.
 php_serve(
     config,
     build,
