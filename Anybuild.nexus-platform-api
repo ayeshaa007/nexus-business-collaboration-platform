@@ -1,0 +1,54 @@
+# Project-level Anybuild definition for the Nexus Laravel API.
+# Anybuild discovers subdirectory projects through this root-level filename.
+
+app_subdir = "nexus-platform-api"
+
+load("//anybuild/tools:php.bzl", "php_build", "php_serve")
+load("//anybuild/tools:laravel.bzl", "laravel_config", "laravel_prepare")
+
+config = laravel_config(
+    schema = 1,
+    php_framework = "laravel",
+    composer_enable = True,
+    composer_build_script = "post-update-cmd",
+    php_version = "8.3.29",
+    php_public_dir = "public",
+)
+
+app = mount("app")
+
+ignore = [
+    ".git",
+    "node_modules",
+    "vendor",
+    ".env",
+    ".env.testing",
+    ".env.backup",
+    ".env.production",
+    ".anybuild",
+]
+
+# Build only the Laravel API. React is deployed separately.
+# Stage source before Composer runs, so composer.json and composer.lock
+# are present in /app during dependency installation.
+build = php_build(
+    config,
+    app = app,
+    build_pre = [
+        copy(".", app.path, ignore = ignore),
+    ],
+    extra_ignore = ignore,
+)
+
+# Migrations are intentionally not run until production DB credentials
+# have been configured.
+php_serve(
+    config,
+    build,
+    name = "nexus-platform-api",
+    provider = "laravel",
+    commands = {
+        "start": "php -S 0.0.0.0:$PORT -t public",
+    },
+    prepare = laravel_prepare(config, build.app),
+)
