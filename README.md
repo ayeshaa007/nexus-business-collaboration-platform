@@ -70,7 +70,7 @@ Dependencies (`vendor`, `node_modules`), build output (`dist`), local environmen
 | Styling / UI | Tailwind CSS 3, Lucide React icons, react-hot-toast, date-fns |
 | Frontend testing | Node.js built-in test runner (`node --test`) |
 | Real-time media | Browser WebRTC, HTTP polling signalling, optional coturn-compatible TURN credentials |
-| Deployment config | Vercel static build configuration (`vercel.json`) for the SPA; standard PHP/MySQL + scheduler for the API |
+| Deployment config | Vercel static SPA build (`nexus-platform-frontend/vercel.json`); Laravel API on Wasmer (`nexus-platform-api/Anybuild`) with Wasmer managed MySQL |
 
 ---
 
@@ -254,15 +254,16 @@ Never commit real `.env` files or secrets. Use `.env.example` files as templates
 | Variable | Purpose / production requirement |
 |---|---|
 | `APP_ENV`, `APP_DEBUG` | Use `production` and `false` in production; debug details are only exposed when `APP_ENV=local` and `APP_DEBUG=true`. |
-| `APP_KEY` | Laravel encryption key; generate locally and store as a secret in production. |
+| `APP_KEY` | Laravel encryption key; generate with `php artisan key:generate` and store as a secret in production. Validated as a 32-byte key. |
 | `APP_URL` | Public API URL; must use `https://` in production. |
 | `FRONTEND_URL` | Public SPA URL used in password-reset and email-verification links; must be HTTPS and non-local in production. |
-| `DB_CONNECTION`, `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD` | Database connection; use a dedicated least-privilege account in production. |
-| `SESSION_DRIVER`, `SESSION_ENCRYPT`, `SESSION_SECURE_COOKIE`, `SESSION_HTTP_ONLY`, `SESSION_SAME_SITE`, `SESSION_DOMAIN` | Database sessions by default; production must enable encryption, secure and HttpOnly cookies and an appropriate SameSite value. |
+| `DB_CONNECTION`, `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD` | Database connection; MySQL is the default. On Wasmer managed MySQL use the injected values; `DB_NAME` maps to `DB_DATABASE` when `DB_DATABASE` is unset, and managed MySQL TLS options are enabled automatically. |
+| `SESSION_DRIVER`, `SESSION_ENCRYPT`, `SESSION_SECURE_COOKIE`, `SESSION_HTTP_ONLY`, `SESSION_SAME_SITE`, `SESSION_DOMAIN` | Database sessions by default; production must enable encryption, secure and HttpOnly cookies and an appropriate same-site value. Set `SESSION_DOMAIN` to the controlled shared parent domain only when SPA and API are separate subdomains; leave unset for a same-origin proxy. |
 | `SANCTUM_STATEFUL_DOMAINS` | Explicit SPA host(s) allowed to use stateful Sanctum auth; no wildcard or localhost in production. |
 | `CORS_ALLOWED_ORIGINS` | Explicit comma-separated SPA origin(s) over HTTPS; no wildcard or local origins in production. |
+| `LOG_LEVEL` | Use `warning` or `error` in production; never `debug`. |
 | `MAIL_*` | Default `MAIL_MAILER=log` writes verification/reset emails to logs; configure a real transport (SMTP/API) for production. |
-| `CACHE_STORE`, `QUEUE_CONNECTION` | Defaults use database-backed cache/sessions and sync/database queue config; scheduler locking requires shared cache. |
+| `CACHE_STORE`, `QUEUE_CONNECTION` | Defaults use database-backed cache/sessions and database queue config; scheduler locking requires shared cache. |
 | `MEETING_*` | Join window, grace period, room token TTL, signal retention/limits, presence stale timeout, STUN/TURN URLs and TURN shared secret/TTL. |
 | `MESSAGING_*`, `DOCUMENTS_*` | Per-recipient messaging limits and per-user document quota limits. |
 
@@ -272,31 +273,75 @@ See [`nexus-platform-api/.env.example`](nexus-platform-api/.env.example) and [`n
 
 | Variable | Purpose |
 |---|---|
-| `VITE_API_URL` | Absolute API origin. Required at runtime/development and for production builds; production builds reject missing, invalid, or local/loopback values. |
+| `VITE_API_URL` | Absolute API origin (or the frontend origin when using a same-origin API proxy). Required at runtime/development and for production builds; production builds reject missing, invalid, or local/loopback values. |
 
 ---
 
 ## Deployment requirements
 
-No deployment is performed by this repository. For a production deployment:
+Production targets: Vercel for the SPA and Wasmer for the Laravel API with
+Wasmer managed MySQL. This repository contains the deployment configuration;
+the external apps, managed database and secrets must be provisioned by the
+operator.
 
-### Backend
-1. Serve the Laravel API over HTTPS behind a TLS-terminating proxy or managed platform.
-2. Set production environment variables explicitly and keep secrets outside Git.
-3. Install dependencies with `composer install --no-dev --optimize-autoloader`.
-4. Run `php artisan config:cache` after environment changes, then `php artisan migrate --force` (never use `migrate:fresh`, `db:wipe`, or seeders in production).
-5. Run `php artisan security:check` and stop the release if it fails; runtime middleware also returns `503` for critically unsafe production settings.
-6. Install a scheduler cron entry that runs `php artisan schedule:run` every minute (meeting reminders run every five minutes with `withoutOverlapping()`).
-7. Ensure `storage/` and `bootstrap/cache/` are writable; back up the database and `storage/app/private` (uploaded documents) together.
-8. Queue workers are not currently required (no queued jobs/listeners); add a supervised `queue:work` if queued work is introduced later.
-9. Provide real mail transport if verification/reset emails must be delivered; configure TURN if room participants are behind restrictive NATs and plan an SFU for larger rooms.
+**Same-site requirement:** Sanctum cookie SPA authentication requires the SPA
+and API to be same-site. Use a shared parent custom domain (for example
+`https://app.example.com` and `https://api.example.com`) or expose the API
+through a same-origin proxy/reverse proxy that supports the API's 10 MB
+document uploads. Default unrelated `*.vercel.app` and `*.wasmer.app` origins
+will not work reliably with cookie auth; do not use wildcard CORS or
+`SESSION_SAME_SITE=none` as a workaround. See
+[`nexus-platform-api/docs/PRODUCTION-SECURITY.md`](nexus-platform-api/docs/PRODUCTION-SECURITY.md)
+for both supported topologies and the full variable reference.
 
-### Frontend
-1. Build with a production API origin:
-   `VITE_API_URL=https://<api-domain> npm run build`
-   (PowerShell: `$env:VITE_API_URL="https://<api-domain>"; npm run build`).
-2. Deploy the generated `dist/` as a static SPA with history fallback to `index.html`; `vercel.json` already defines the build command, output directory and rewrite rule for Vercel.
-3. Ensure the deployed SPA origin is listed in the API's CORS, Sanctum stateful domains and frontend URL settings.
+### Backend (Wasmer)
+1. Create a Wasmer app whose Root Directory is `nexus-platform-api` (so the
+   nested `Anybuild` is discovered). `Anybuild` builds with Composer only (no
+   npm assets) and installs runtime dependencies with `--no-dev`, serves
+   `php -S 0.0.0.0:$PORT -t public`, creates writable
+   `storage/`/`bootstrap/cache` directories in `prepare`, and excludes local
+   `.env*`, logs, SQLite files and generated caches from the artifact. It does
+   not run migrations during build/image creation and does not bake
+   `config:cache` at build time (production env is injected at serve time).
+2. Create/attach Wasmer managed MySQL to the app, then set production values in
+   Wasmer environment variables/secrets using the actual managed values
+   (`DB_NAME`, `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`; Laravel maps
+   `DB_NAME` to `DB_DATABASE` when `DB_DATABASE` is unset, and TLS options are
+   enabled automatically for managed MySQL). Never invent credentials or copy
+   values from another project.
+3. Set `APP_ENV=production`, `APP_DEBUG=false`, a valid `APP_KEY`,
+   `APP_URL=https://<api-host>`, `FRONTEND_URL=https://<spa-host>`,
+   `LOG_LEVEL=warning`, `SESSION_ENCRYPT=true`,
+   `SESSION_SECURE_COOKIE=true`, `SESSION_HTTP_ONLY=true`,
+   `SESSION_SAME_SITE=lax`, explicit `SANCTUM_STATEFUL_DOMAINS`,
+   explicit `CORS_ALLOWED_ORIGINS=https://<spa-host>`, and `SESSION_DOMAIN`
+   (shared parent domain for separate subdomains, or unset for same-origin
+   proxy). Keep secrets out of Git.
+4. Apply pending migrations once against the managed database
+   (`php artisan migrate --force`), then run `php artisan security:check`.
+   Never run `migrate:fresh`, `db:wipe`, or demo seeders in production. Verify
+   `GET https://<api-host>/api/v1/health` reports `database: ok`.
+5. Ensure the scheduler runs `php artisan schedule:run` every minute (meeting
+   reminders run every five minutes with `withoutOverlapping()`, using shared
+   database cache) and `storage/app/private` is backed up with the database.
+   Queue workers are not currently required; add a supervised `queue:work` if
+   queued jobs are introduced later.
+6. Provide a real mail transport if verification/reset emails must be delivered;
+   configure TURN if room participants are behind restrictive NATs.
+
+### Frontend (Vercel)
+1. Create/import the Vercel project with Root Directory
+   `nexus-platform-frontend`; `vercel.json` sets `npm run build`, output
+   `dist`, and the catch-all SPA rewrite to `index.html` for `/login`,
+   `/signup`, dashboards and other client routes.
+2. Set `VITE_API_URL` for Production (and Preview if used) to the deployed HTTPS
+   API origin (for example `https://api.example.com`), or to the frontend origin
+   if using a same-origin API proxy. Never set it to `localhost`; production
+   builds reject missing, malformed or loopback values.
+3. Ensure the deployed SPA host/origin is listed in the API's
+   `SANCTUM_STATEFUL_DOMAINS`, `CORS_ALLOWED_ORIGINS` and `FRONTEND_URL`.
+4. Verify login, session restore via `/api/v1/auth/me`, CSRF-protected write
+   requests, downloads and logout against the live HTTPS origins.
 
 ---
 

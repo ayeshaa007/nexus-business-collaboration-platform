@@ -25,7 +25,7 @@ final class ApiResponse
             $payload['meta'] = $meta;
         }
 
-        return response()->json($payload, $status);
+        return new JsonResponse($payload, $status);
     }
 
     /**
@@ -51,6 +51,9 @@ final class ApiResponse
             $payload['meta'] = $meta;
         }
 
-        return response()->json($payload, $status);
+        // Construct the response directly rather than through the response()
+        // helper: the helper resolves the redirect/session stack, which needs
+        // APP_KEY and would itself fail while reporting a missing APP_KEY.
+        return new JsonResponse($payload, $status);
     }
 }

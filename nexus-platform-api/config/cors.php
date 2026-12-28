@@ -31,7 +31,11 @@ return [
 
     'allowed_headers' => ['*'],
 
-    'exposed_headers' => [],
+    'exposed_headers' => [
+        'Content-Disposition',
+        'Retry-After',
+        'X-Request-Id',
+    ],
 
     'max_age' => 0,
 

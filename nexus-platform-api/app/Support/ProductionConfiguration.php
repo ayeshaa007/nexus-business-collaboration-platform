@@ -29,6 +29,10 @@ final class ProductionConfiguration
             $issues[] = 'APP_DEBUG must be false.';
         }
 
+        if (! self::hasValidAppKey()) {
+            $issues[] = 'APP_KEY must be a valid 32-byte key (generate one with php artisan key:generate).';
+        }
+
         if (! config('session.secure')) {
             $issues[] = 'SESSION_SECURE_COOKIE must be true so session cookies are HTTPS-only.';
         }
@@ -114,6 +118,10 @@ final class ProductionConfiguration
             $issues[] = 'APP_DEBUG must be false.';
         }
 
+        if (! self::hasValidAppKey()) {
+            $issues[] = 'APP_KEY must be a valid 32-byte key.';
+        }
+
         if (in_array('*', (array) config('cors.allowed_origins', []), true)) {
             $issues[] = 'Credentialed CORS requests must not allow every origin.';
         }
@@ -123,6 +131,23 @@ final class ProductionConfiguration
         }
 
         return $issues;
+    }
+
+    private static function hasValidAppKey(): bool
+    {
+        $key = config('app.key');
+
+        if (! is_string($key) || $key === '') {
+            return false;
+        }
+
+        if (str_starts_with($key, 'base64:')) {
+            $decoded = base64_decode(substr($key, 7), true);
+
+            return is_string($decoded) && strlen($decoded) === 32;
+        }
+
+        return strlen($key) === 32;
     }
 
     private static function isHttpsUrl(string $value): bool

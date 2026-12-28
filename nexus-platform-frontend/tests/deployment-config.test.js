@@ -34,9 +34,20 @@ test('Sanctum cookie handling is preserved', () => {
   assert.match(client, /X-XSRF-TOKEN/);
 });
 
+test('expired cookie sessions clear stale auth state after a 401', () => {
+  const client = read('src/api/client.js');
+  const authContext = read('src/context/AuthContext.jsx');
+
+  assert.match(client, /SESSION_EXPIRED_EVENT = 'nexus:session-expired'/);
+  assert.match(client, /notifySessionExpired\(path, response\.status\)/);
+  assert.match(authContext, /addEventListener\(SESSION_EXPIRED_EVENT/);
+  assert.match(authContext, /Your session has expired\. Please sign in again\./);
+});
+
 test('Vercel builds from source with the correct output and SPA fallback', () => {
   const vercel = JSON.parse(read('vercel.json'));
 
+  assert.equal(vercel.framework, 'vite');
   assert.equal(vercel.buildCommand, 'npm run build');
   assert.equal(vercel.outputDirectory, 'dist');
   assert.deepEqual(vercel.rewrites, [{ source: '/(.*)', destination: '/index.html' }]);

@@ -36,6 +36,8 @@ dist/
 **/database/*.sqlite-*
 
 # Local tooling and operating-system files
+.anybuild/
+**/.anybuild/
 .DS_Store
 Thumbs.db
 .idea/

@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use App\Support\ProductionConfiguration;
 use Closure;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -32,11 +33,13 @@ class EnsureProductionConfigurationIsSafe
                 'path' => $request->path(),
             ]);
 
-            return response()->json([
+            // Construct the JSON response directly so this guard still works
+            // when APP_KEY itself is the missing/broken setting.
+            return new JsonResponse([
                 'success' => false,
                 'message' => 'Service is temporarily unavailable due to a configuration error.',
                 'meta' => ['request_id' => $requestId],
-            ], 503)->withHeaders(['X-Request-Id' => $requestId]);
+            ], 503, ['X-Request-Id' => $requestId]);
         }
 
         return $next($request);

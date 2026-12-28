@@ -1,7 +1,7 @@
 # Project-level Anybuild definition for the Laravel API in nexus-platform-api/.
 # Wasmer Root Directory must remain "nexus-platform-api" so this file is discovered.
 
-load("//anybuild/tools:laravel.bzl", "laravel_config", "laravel_prepare")
+load("//anybuild/tools:laravel.bzl", "laravel_config")
 load("//anybuild/tools:php.bzl", "php_build", "php_serve")
 
 config = laravel_config(
@@ -11,20 +11,46 @@ config = laravel_config(
     composer_build_script = "post-update-cmd",
     php_version = "8.3.29",
     php_public_dir = "public",
+    # Anybuild's PHP provider otherwise runs a plain composer install, which
+    # includes require-dev tools (phpunit, pint, pail, ...). Production images
+    # must install locked runtime dependencies only.
+    commands = {
+        "install": "composer install --no-dev --optimize-autoloader --ignore-platform-reqs --no-scripts --no-interaction",
+    },
 )
 
 app = mount("app")
 
-# Local environment files must never be copied into the deployment artifact.
+# Never copy local secrets, generated state or logs into the deployment
+# artifact. The explicit entries here are basename globs (recursive); nested
+# Laravel .gitignore files are also honoured via gitignore = True.
 ignore = [
     ".git",
+    ".anybuild",
+    "Anybuild",
     "node_modules",
     "vendor",
     ".env",
-    ".env.testing",
-    ".env.backup",
-    ".env.production",
-    ".anybuild",
+    ".env.*",
+    "*.log",
+    "*.sqlite",
+    "*.sqlite-*",
+    ".phpunit.result.cache",
+    ".phpunit.cache",
+    ".phpactor.json",
+    "auth.json",
+    "Homestead.json",
+    "Homestead.yaml",
+    ".DS_Store",
+    "Thumbs.db",
+    "config.php",
+    "packages.php",
+    "services.php",
+    "routes-v7.php",
+    "events.php",
+    "compiled.php",
+    "*.scanned.php",
+    "lsp-*.php",
 ]
 
 # Copy only the Laravel API source into /app before Composer runs.
@@ -32,12 +58,15 @@ build = php_build(
     config,
     app = app,
     build_pre = [
-        copy(".", app.path, ignore = ignore),
+        copy(".", app.path, ignore = ignore, gitignore = True),
     ],
     extra_ignore = ignore,
 )
 
-# No migration runs until a production database is configured.
+# Create writable runtime directories only. Do not run config:cache here:
+# production environment variables are injected at serve time and would
+# otherwise be baked from build-time defaults. Migrations are never run
+# during build/image creation.
 php_serve(
     config,
     build,
@@ -46,5 +75,9 @@ php_serve(
     commands = {
         "start": "php -S 0.0.0.0:$PORT -t public",
     },
-    prepare = laravel_prepare(config, build.app),
+    prepare = [
+        workdir(build.app.serve_path),
+        run("rm -rf storage/framework/views/* storage/framework/sessions/* storage/framework/cache/data/* storage/framework/cache/locks/* storage/framework/testing/* storage/logs/* bootstrap/cache/*"),
+        run("mkdir -p storage/framework/{sessions,views,cache,testing} storage/logs bootstrap/cache"),
+    ],
 )

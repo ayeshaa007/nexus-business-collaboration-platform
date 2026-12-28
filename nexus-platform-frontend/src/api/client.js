@@ -21,7 +21,25 @@ export class ApiError extends Error {
   }
 }
 
+export const SESSION_EXPIRED_EVENT = 'nexus:session-expired';
+
+// Failed sign-in / recovery requests are form errors, not an expired session.
+const PUBLIC_AUTH_PATHS = new Set([
+  '/auth/login',
+  '/auth/register',
+  '/auth/forgot-password',
+  '/auth/reset-password',
+]);
+
 let csrfRequest = null;
+
+function notifySessionExpired(path, status) {
+  if (status !== 401 || typeof window === 'undefined' || PUBLIC_AUTH_PATHS.has(path)) {
+    return;
+  }
+
+  window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+}
 
 function readCookie(name) {
   if (typeof document === 'undefined') return null;
@@ -113,6 +131,8 @@ async function request(path, { method = 'GET', body, retryOnCsrfFailure = true, 
   }
 
   if (!response.ok) {
+    notifySessionExpired(path, response.status);
+
     throw new ApiError(
       json?.message || `Request failed with status ${response.status}.`,
       response.status,
@@ -216,6 +236,8 @@ export const api = {
       } catch {
         json = null;
       }
+
+      notifySessionExpired(path, response.status);
 
       throw new ApiError(
         json?.message || `Download failed with status ${response.status}.`,

@@ -232,28 +232,53 @@ src/
 
 ## Deployment
 
-### Vercel (Recommended)
+### Vercel
 
 ```bash
 npm install -g vercel
 vercel --prod
 ```
 
-Or connect your GitHub repo to [vercel.com](https://vercel.com) and it deploys automatically on every push.
+Or import the GitHub repository in [vercel.com](https://vercel.com) and set the
+Vercel **Root Directory** to `nexus-platform-frontend`.
 
 `vercel.json` pins the build command (`npm run build`), the output directory
-(`dist`) and the SPA fallback, so the deployment does not depend on committed
-build output.
+(`dist`) and the catch-all SPA rewrite to `index.html` (covers `/login`,
+`/register`, dashboard routes and other client-side paths), so the deployment
+does not depend on committed build output. Use the Vite framework preset and
+set `VITE_API_URL` for every Vercel environment that authenticates against the
+API; preview deployments use different hostnames and must be added to the
+API's stateful-domain and CORS allow-lists if they are used for sign-in.
 
-Before deploying, add the API origin as a Vercel environment variable for the
-Production (and Preview) environments:
+Before deploying, add `VITE_API_URL` as a Vercel environment variable for the
+Production (and Preview) environments. It must be the deployed HTTPS API
+origin, or the frontend origin when using a same-origin API proxy:
 
 ```
 VITE_API_URL = https://<your-api-domain>
 ```
 
-Use your real API domain. Do not set it to `localhost`; the build rejects
-loopback URLs.
+Use your real deployment domain. Do not set it to `localhost`; production
+builds fail for missing, malformed or loopback values.
+
+### Same-site authentication requirement
+
+The SPA uses Laravel Sanctum cookie-based (stateful) authentication with
+`credentials: 'include'`, an `XSRF-TOKEN` cookie and an `X-XSRF-TOKEN` header.
+Browsers require the SPA and API to be same-site for this flow to be reliable:
+use a shared parent custom domain (for example `https://app.example.com` and
+`https://api.example.com`) or a same-origin reverse proxy that supports the
+API's 10 MB document uploads. Default unrelated `*.vercel.app` and
+`*.wasmer.app` origins are different sites and will drop or partition cookies;
+do not use `SESSION_SAME_SITE=none` or wildcard CORS as a workaround.
+
+If the API is on a separate subdomain under a shared parent domain, the API's
+`SESSION_DOMAIN` must be set to that controlled parent domain (for example
+`.example.com`) so the SPA can read the `XSRF-TOKEN` cookie, and the API's
+`SANCTUM_STATEFUL_DOMAINS`, `CORS_ALLOWED_ORIGINS` and `FRONTEND_URL` must match
+this SPA's deployed host and origin. See the repository root `README.md` and
+`nexus-platform-api/docs/PRODUCTION-SECURITY.md` for the complete production
+variables and Wasmer API setup.
 
 ---
 

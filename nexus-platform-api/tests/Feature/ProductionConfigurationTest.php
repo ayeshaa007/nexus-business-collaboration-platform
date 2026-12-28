@@ -14,6 +14,7 @@ class ProductionConfigurationTest extends TestCase
         return [
             'app.env' => 'production',
             'app.debug' => false,
+            'app.key' => 'base64:'.base64_encode(str_repeat('a', 32)),
             'app.url' => 'https://api.example.com',
             'app.frontend_url' => 'https://app.example.com',
             'session.secure' => true,
@@ -70,6 +71,37 @@ class ProductionConfigurationTest extends TestCase
         $this->artisan('security:check')
             ->expectsOutput('Production security configuration looks safe.')
             ->assertExitCode(0);
+    }
+
+    public function test_security_check_rejects_missing_app_key(): void
+    {
+        config($this->safeProductionConfig());
+        config(['app.key' => '']);
+
+        $this->artisan('security:check')
+            ->expectsOutputToContain('APP_KEY must be a valid 32-byte key')
+            ->assertExitCode(1);
+    }
+
+    public function test_security_check_rejects_invalid_app_key(): void
+    {
+        config($this->safeProductionConfig());
+        config(['app.key' => 'base64:not-a-valid-key']);
+
+        $this->artisan('security:check')
+            ->expectsOutputToContain('APP_KEY must be a valid 32-byte key')
+            ->assertExitCode(1);
+    }
+
+    public function test_api_requests_are_blocked_when_production_app_key_is_missing(): void
+    {
+        $config = $this->safeProductionConfig();
+        $config['app.key'] = '';
+        config($config);
+
+        $this->getJson('/api/v1/health')
+            ->assertStatus(503)
+            ->assertJsonPath('success', false);
     }
 
     public function test_security_check_rejects_plain_http_cors_origins(): void

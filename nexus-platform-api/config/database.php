@@ -3,6 +3,45 @@
 use Illuminate\Support\Str;
 use Pdo\Mysql;
 
+$configuredDatabase = env('DB_DATABASE');
+$wasmerDatabase = env('DB_NAME');
+$usingWasmerDatabase = is_string($wasmerDatabase) && $wasmerDatabase !== '';
+$databaseName = is_string($configuredDatabase) && $configuredDatabase !== ''
+    ? $configuredDatabase
+    : ($usingWasmerDatabase ? $wasmerDatabase : 'nexus_platform');
+
+$mysqlOptions = [];
+
+if (extension_loaded('pdo_mysql')) {
+    $sslCa = env('MYSQL_ATTR_SSL_CA');
+
+    if (is_string($sslCa) && $sslCa !== '') {
+        $mysqlOptions[Mysql::ATTR_SSL_CA] = $sslCa;
+    }
+
+    $canConfigureSslVerification = defined(Mysql::class.'::ATTR_SSL_VERIFY_SERVER_CERT');
+
+    if ($usingWasmerDatabase) {
+        // Wasmer's managed MySQL presents a certificate from a private CA.
+        // mysqlnd only starts TLS when an SSL option is present, so set a
+        // cipher list and disable chain verification for the private CA.
+        $mysqlOptions[Mysql::ATTR_SSL_CIPHER] = env('MYSQL_ATTR_SSL_CIPHER', 'DEFAULT');
+
+        if ($canConfigureSslVerification) {
+            $mysqlOptions[Mysql::ATTR_SSL_VERIFY_SERVER_CERT] = filter_var(
+                env('MYSQL_ATTR_SSL_VERIFY_SERVER_CERT', false),
+                FILTER_VALIDATE_BOOL,
+            );
+        }
+    } else {
+        $sslVerify = env('MYSQL_ATTR_SSL_VERIFY_SERVER_CERT');
+
+        if ($canConfigureSslVerification && $sslVerify !== null && $sslVerify !== '') {
+            $mysqlOptions[Mysql::ATTR_SSL_VERIFY_SERVER_CERT] = filter_var($sslVerify, FILTER_VALIDATE_BOOL);
+        }
+    }
+}
+
 return [
 
     /*
@@ -17,7 +56,7 @@ return [
     |
     */
 
-    'default' => env('DB_CONNECTION', 'sqlite'),
+    'default' => env('DB_CONNECTION', 'mysql'),
 
     /*
     |--------------------------------------------------------------------------
@@ -49,7 +88,7 @@ return [
             'url' => env('DB_URL'),
             'host' => env('DB_HOST', '127.0.0.1'),
             'port' => env('DB_PORT', '3306'),
-            'database' => env('DB_DATABASE', 'laravel'),
+            'database' => $databaseName,
             'username' => env('DB_USERNAME', 'root'),
             'password' => env('DB_PASSWORD', ''),
             'unix_socket' => env('DB_SOCKET', ''),
@@ -59,9 +98,7 @@ return [
             'prefix_indexes' => true,
             'strict' => true,
             'engine' => null,
-            'options' => extension_loaded('pdo_mysql') ? array_filter([
-                Mysql::ATTR_SSL_CA => env('MYSQL_ATTR_SSL_CA'),
-            ]) : [],
+            'options' => $mysqlOptions,
         ],
 
         'mariadb' => [
@@ -69,7 +106,7 @@ return [
             'url' => env('DB_URL'),
             'host' => env('DB_HOST', '127.0.0.1'),
             'port' => env('DB_PORT', '3306'),
-            'database' => env('DB_DATABASE', 'laravel'),
+            'database' => $databaseName,
             'username' => env('DB_USERNAME', 'root'),
             'password' => env('DB_PASSWORD', ''),
             'unix_socket' => env('DB_SOCKET', ''),
@@ -79,9 +116,7 @@ return [
             'prefix_indexes' => true,
             'strict' => true,
             'engine' => null,
-            'options' => extension_loaded('pdo_mysql') ? array_filter([
-                Mysql::ATTR_SSL_CA => env('MYSQL_ATTR_SSL_CA'),
-            ]) : [],
+            'options' => $mysqlOptions,
         ],
 
         'pgsql' => [
@@ -89,7 +124,7 @@ return [
             'url' => env('DB_URL'),
             'host' => env('DB_HOST', '127.0.0.1'),
             'port' => env('DB_PORT', '5432'),
-            'database' => env('DB_DATABASE', 'laravel'),
+            'database' => $databaseName,
             'username' => env('DB_USERNAME', 'root'),
             'password' => env('DB_PASSWORD', ''),
             'charset' => env('DB_CHARSET', 'utf8'),
@@ -104,7 +139,7 @@ return [
             'url' => env('DB_URL'),
             'host' => env('DB_HOST', 'localhost'),
             'port' => env('DB_PORT', '1433'),
-            'database' => env('DB_DATABASE', 'laravel'),
+            'database' => $databaseName,
             'username' => env('DB_USERNAME', 'root'),
             'password' => env('DB_PASSWORD', ''),
             'charset' => env('DB_CHARSET', 'utf8'),
