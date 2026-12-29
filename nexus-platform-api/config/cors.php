@@ -12,13 +12,13 @@ return [
     | Cross-Origin Resource Sharing (CORS) Configuration
     |--------------------------------------------------------------------------
     |
-    | The SPA authenticates with Sanctum's stateful cookie flow, so the API
-    | must allow credentials from explicitly configured frontend origins.
-    | Wildcards are intentionally not used when credentials are enabled.
+    | The SPA authenticates with Sanctum bearer tokens sent in the
+    | Authorization header. Cross-site cookies are never used, so credentialed
+    | CORS stays disabled while explicitly configured origins remain allowed.
     |
     */
 
-    'paths' => ['api/*', 'sanctum/csrf-cookie'],
+    'paths' => ['api/*'],
 
     'allowed_methods' => ['*'],
 
@@ -29,7 +29,7 @@ return [
 
     'allowed_origins_patterns' => [],
 
-    'allowed_headers' => ['*'],
+    'allowed_headers' => ['Accept', 'Authorization', 'Content-Type', 'X-Requested-With'],
 
     'exposed_headers' => [
         'Content-Disposition',
@@ -39,6 +39,6 @@ return [
 
     'max_age' => 0,
 
-    'supports_credentials' => true,
+    'supports_credentials' => false,
 
 ];

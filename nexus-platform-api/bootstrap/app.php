@@ -33,7 +33,9 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        $middleware->statefulApi();
+        // API authentication is bearer-token only (Sanctum personal access
+        // tokens). The stateful cookie/CSRF middleware is intentionally not
+        // enabled because the SPA and API live on unrelated sites.
         $middleware->throttleApi();
         $middleware->api(prepend: [EnsureProductionConfigurationIsSafe::class]);
         $middleware->alias([

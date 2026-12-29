@@ -22,7 +22,7 @@ class ProductionConfigurationTest extends TestCase
             'session.http_only' => true,
             'session.same_site' => 'lax',
             'cors.allowed_origins' => ['https://app.example.com'],
-            'sanctum.stateful' => ['app.example.com'],
+            'cors.supports_credentials' => false,
         ];
     }
 
@@ -32,7 +32,7 @@ class ProductionConfigurationTest extends TestCase
             'app.env' => 'production',
             'app.debug' => true,
             'cors.allowed_origins' => ['https://app.example.com'],
-            'sanctum.stateful' => ['app.example.com'],
+            'cors.supports_credentials' => false,
         ]);
 
         $response = $this->getJson('/api/v1/health');
@@ -142,6 +142,27 @@ class ProductionConfigurationTest extends TestCase
         $this->artisan('security:check')
             ->expectsOutputToContain('FRONTEND_URL must not point at a local development host.')
             ->assertExitCode(1);
+    }
+
+    public function test_security_check_rejects_credentialed_cors_for_bearer_tokens(): void
+    {
+        config($this->safeProductionConfig());
+        config(['cors.supports_credentials' => true]);
+
+        $this->artisan('security:check')
+            ->expectsOutputToContain('CORS supports_credentials must be false for bearer-token authentication.')
+            ->assertExitCode(1);
+    }
+
+    public function test_api_requests_are_blocked_when_production_enables_credentialed_cors(): void
+    {
+        $config = $this->safeProductionConfig();
+        $config['cors.supports_credentials'] = true;
+        config($config);
+
+        $this->getJson('/api/v1/health')
+            ->assertStatus(503)
+            ->assertJsonPath('success', false);
     }
 
     public function test_security_check_is_advisory_outside_production(): void

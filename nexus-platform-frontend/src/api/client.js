@@ -1,3 +1,5 @@
+import { readAuthorizationHeader } from './authToken';
+
 const API_BASE_URL = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
 const API_PREFIX = '/api/v1';
 
@@ -31,8 +33,6 @@ const PUBLIC_AUTH_PATHS = new Set([
   '/auth/reset-password',
 ]);
 
-let csrfRequest = null;
-
 function notifySessionExpired(path, status) {
   if (status !== 401 || typeof window === 'undefined' || PUBLIC_AUTH_PATHS.has(path)) {
     return;
@@ -41,53 +41,15 @@ function notifySessionExpired(path, status) {
   window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
 }
 
-function readCookie(name) {
-  if (typeof document === 'undefined') return null;
-
-  const prefix = `${name}=`;
-  const entry = document.cookie
-    .split('; ')
-    .find((cookie) => cookie.startsWith(prefix));
-
-  return entry ? decodeURIComponent(entry.slice(prefix.length)) : null;
-}
-
-async function ensureCsrfCookie() {
-  if (csrfRequest) return csrfRequest;
-
-  csrfRequest = fetch(`${API_BASE_URL}/sanctum/csrf-cookie`, {
-    method: 'GET',
-    credentials: 'include',
-    headers: { Accept: 'application/json' },
-  })
-    .then((response) => {
-      if (!response.ok) {
-        throw new ApiError('Unable to initialize a secure session.', response.status);
-      }
-    })
-    .catch((error) => {
-      csrfRequest = null;
-      if (error instanceof ApiError) throw error;
-      throw new ApiError('Unable to reach the server. Please try again.', 0);
-    });
-
-  return csrfRequest;
-}
-
-async function request(path, { method = 'GET', body, retryOnCsrfFailure = true, headers: extraHeaders = {} } = {}) {
+async function request(path, { method = 'GET', body, headers: extraHeaders = {} } = {}) {
   const upperMethod = method.toUpperCase();
-  const isWrite = !['GET', 'HEAD', 'OPTIONS'].includes(upperMethod);
-
-  if (isWrite) {
-    await ensureCsrfCookie();
-  }
-
-  const headers = { Accept: 'application/json', ...extraHeaders };
-  const xsrfToken = readCookie('XSRF-TOKEN');
-
-  if (xsrfToken) {
-    headers['X-XSRF-TOKEN'] = xsrfToken;
-  }
+  const headers = {
+    Accept: 'application/json',
+    // The bearer token is read per request so login/logout updates apply
+    // immediately without re-creating the API client.
+    ...readAuthorizationHeader(),
+    ...extraHeaders,
+  };
 
   const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
 
@@ -104,19 +66,13 @@ async function request(path, { method = 'GET', body, retryOnCsrfFailure = true, 
   try {
     response = await fetch(`${API_BASE_URL}${API_PREFIX}${path}`, {
       method: upperMethod,
-      credentials: 'include',
+      credentials: 'omit',
       headers,
       body: payload,
       cache: 'no-store',
     });
   } catch {
     throw new ApiError('Unable to reach the server. Please try again.', 0);
-  }
-
-  // A stale CSRF cookie can happen after a session expires. Refresh it once.
-  if (response.status === 419 && isWrite && retryOnCsrfFailure) {
-    csrfRequest = null;
-    return request(path, { method, body, retryOnCsrfFailure: false, headers: extraHeaders });
   }
 
   const text = await response.text();
@@ -150,8 +106,8 @@ async function requestAbsolute(url) {
   try {
     response = await fetch(url, {
       method: 'GET',
-      credentials: 'include',
-      headers: { Accept: 'application/json' },
+      credentials: 'omit',
+      headers: { Accept: 'application/json', ...readAuthorizationHeader() },
       cache: 'no-store',
     });
   } catch {
@@ -222,8 +178,11 @@ export const api = {
     try {
       response = await fetch(`${API_BASE_URL}${API_PREFIX}${path}`, {
         method: 'GET',
-        credentials: 'include',
-        headers: { Accept: 'application/json, application/octet-stream' },
+        credentials: 'omit',
+        headers: {
+          Accept: 'application/json, application/octet-stream',
+          ...readAuthorizationHeader(),
+        },
       });
     } catch {
       throw new ApiError('Unable to reach the server. Please try again.', 0);

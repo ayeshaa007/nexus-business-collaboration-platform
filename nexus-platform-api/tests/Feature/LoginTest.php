@@ -32,11 +32,21 @@ class LoginTest extends TestCase
 
         $response->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('data.id', $user->public_id)
-            ->assertJsonPath('data.role', 'entrepreneur')
+            ->assertJsonPath('data.user.id', $user->public_id)
+            ->assertJsonPath('data.user.role', 'entrepreneur')
+            ->assertJsonPath('data.tokenType', 'Bearer')
+            ->assertJsonMissingPath('data.user.password')
             ->assertJsonMissingPath('data.password');
 
-        $this->assertAuthenticatedAs($user);
+        $this->assertIsString($response->json('data.token'));
+        $this->assertNotSame('', $response->json('data.token'));
+        $this->assertDatabaseHas('personal_access_tokens', [
+            'tokenable_id' => $user->id,
+            'tokenable_type' => User::class,
+        ]);
+
+        // Login issues a bearer token instead of a cookie session.
+        $this->assertGuest();
     }
 
     public function test_email_is_normalized_before_authentication(): void
@@ -103,9 +113,9 @@ class LoginTest extends TestCase
             'email' => 'admin@example.com',
             'password' => 'password123',
             'role' => 'admin',
-        ])->assertOk()->assertJsonPath('data.role', 'admin');
+        ])->assertOk()->assertJsonPath('data.user.role', 'admin');
 
-        $this->assertAuthenticatedAs($admin);
+        $this->assertGuest();
     }
 
     public function test_authenticated_user_can_be_retrieved(): void
@@ -132,13 +142,23 @@ class LoginTest extends TestCase
     public function test_user_can_logout(): void
     {
         $user = User::factory()->entrepreneur()->create();
+        $token = $user->createToken('nexus-auth-token')->plainTextToken;
 
-        $this->actingAs($user)
+        $this->withToken($token)
             ->postJson('/api/v1/auth/logout')
             ->assertOk()
             ->assertJsonPath('message', 'Signed out successfully.');
 
-        $this->assertGuest();
+        $this->assertDatabaseMissing('personal_access_tokens', [
+            'tokenable_id' => $user->id,
+            'tokenable_type' => User::class,
+        ]);
+
+        $this->app['auth']->forgetGuards();
+
+        $this->withToken($token)
+            ->getJson('/api/v1/auth/me')
+            ->assertUnauthorized();
     }
 
     public function test_login_is_rate_limited_after_five_attempts(): void

@@ -34,7 +34,7 @@ Dependencies (`vendor`, `node_modules`), build output (`dist`), local environmen
 ## Architecture
 
 ```text
-+---------------------------+        HTTPS + Sanctum SPA cookies / CSRF        +---------------------------+
++---------------------------+      HTTPS + Authorization: Bearer <token>      +---------------------------+
 | React 18 SPA (Vite)       | <---------------------------------------------> | Laravel 13 API (/api/v1)  |
 | React Router, Tailwind    |                                                | Sanctum, policies,        |
 | Feature pages/components  |                                                | services, rate limiters   |
@@ -51,8 +51,8 @@ Dependencies (`vendor`, `node_modules`), build output (`dist`), local environmen
 
 **Key architectural points**
 
-- **Backend:** Laravel 13 application using Sanctum cookie-based SPA authentication, role middleware, authorization policies, service classes for domain workflows, database transactions/row locks for financial consistency, and structured JSON responses.
-- **Frontend:** React 18 SPA built with Vite and Tailwind CSS. All feature pages call the real API through a shared client that handles CSRF, credentials, throttling/backoff, and JSON error normalization.
+- **Backend:** Laravel 13 application using Sanctum bearer-token authentication (`Authorization: Bearer`), role middleware, authorization policies, service classes for domain workflows, database transactions/row locks for financial consistency, and structured JSON responses.
+- **Frontend:** React 18 SPA built with Vite and Tailwind CSS. All feature pages call the real API through a shared client that sends the stored bearer token and handles throttling/backoff and JSON error normalization.
 - **Video rooms:** The API acts as the control plane (authorization, room lifecycle, presence, short-lived room tokens, STUN/TURN configuration, and SDP/ICE signalling relay). Audio, video, and screen-share media travel directly between browsers over WebRTC.
 - **Simulated finance:** Wallets, escrows, transactions, and a double-entry ledger are persisted in the database and reconciled with a dedicated command. No external payment processor is integrated.
 
@@ -63,7 +63,7 @@ Dependencies (`vendor`, `node_modules`), build output (`dist`), local environmen
 | Layer | Technology |
 |---|---|
 | Backend runtime | PHP 8.3+, Laravel Framework 13 |
-| Authentication | Laravel Sanctum 4 (cookie-based SPA sessions, CSRF) |
+| Authentication | Laravel Sanctum 4 (bearer personal access tokens) |
 | Database | MySQL 8.x (SQLite in-memory for the default test suite) |
 | Backend tooling | Composer, PHPUnit 12, Laravel Pint |
 | Frontend | React 18, React Router 6, Vite 5 |
@@ -78,7 +78,7 @@ Dependencies (`vendor`, `node_modules`), build output (`dist`), local environmen
 
 ### Identity, profiles and discovery
 - Public registration as **entrepreneur** or **investor** (administrator accounts cannot be self-registered).
-- Login validates the selected role against the persisted account role; logout invalidates the session.
+- Login validates the selected role against the persisted account role; registration and login issue a bearer token, and logout revokes the current token.
 - Signed email-verification links and resend flow; email verification is required for write actions such as messaging, documents, deals, meetings, collaboration requests and wallet operations.
 - Password reset via emailed token links that open the SPA.
 - Role-specific entrepreneur and investor profiles, searchable user discovery, and role-scoped directory browsing.
@@ -127,7 +127,7 @@ Dependencies (`vendor`, `node_modules`), build output (`dist`), local environmen
 - Read-only consistency audit: `php artisan finance:reconcile` checks wallet balances, transactions, ledger entries and escrow state.
 
 ### Security, reliability and operations
-- Sanctum stateful SPA auth with CSRF cookie handling and credentialed CORS allow-list.
+- Sanctum bearer-token auth with tab-scoped token storage, `Authorization: Bearer` requests, and a non-credentialed CORS origin allow-list.
 - Server-side policies for deals, escrows, documents, meetings, conversations, collaboration requests, notifications and wallets.
 - Dedicated named rate limiters for login, password reset, email verification, messaging, meeting invitations, room presence and signalling.
 - Login uses a dummy bcrypt comparison for unknown emails to reduce account-enumeration timing differences; password reset responses do not reveal account existence.
@@ -151,7 +151,7 @@ Dependencies (`vendor`, `node_modules`), build output (`dist`), local environmen
 
 - **Base URL:** `/api/v1`
 - **Response envelope:** `{ "success": bool, "message": string, "data": ..., "meta": ... }`
-- **Session endpoints:** `GET /sanctum/csrf-cookie` (Laravel Sanctum) then `/api/v1/auth/*`
+- **Auth endpoints:** `POST /api/v1/auth/register` or `POST /api/v1/auth/login` returns `data.token`; send it as `Authorization: Bearer <token>` on authenticated requests.
 - **Health/info:** `GET /api/v1`, `GET /api/v1/health`
 
 | Area | Main endpoints |
@@ -219,7 +219,7 @@ npm run dev
 
 Open `http://localhost:5173`. The SPA reads `VITE_API_URL` from the Vite environment; `.env.example` sets it to `http://localhost:8000` for local development. The client refuses to start without `VITE_API_URL`.
 
-To test the API from another hostname or port, set `VITE_API_URL` in `.env.local` and ensure the API's `CORS_ALLOWED_ORIGINS`, `SANCTUM_STATEFUL_DOMAINS`, and `FRONTEND_URL` match the SPA origin.
+To test the SPA from another hostname or port, set `VITE_API_URL` in `.env.local` and ensure the API's `CORS_ALLOWED_ORIGINS` and `FRONTEND_URL` match the SPA origin.
 
 ### 3. Tests and quality checks
 
@@ -258,8 +258,7 @@ Never commit real `.env` files or secrets. Use `.env.example` files as templates
 | `APP_URL` | Public API URL; must use `https://` in production. |
 | `FRONTEND_URL` | Public SPA URL used in password-reset and email-verification links; must be HTTPS and non-local in production. |
 | `DB_CONNECTION`, `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD` | Database connection; MySQL is the default. On Wasmer managed MySQL use the injected values; `DB_NAME` maps to `DB_DATABASE` when `DB_DATABASE` is unset, and managed MySQL TLS options are enabled automatically. |
-| `SESSION_DRIVER`, `SESSION_ENCRYPT`, `SESSION_SECURE_COOKIE`, `SESSION_HTTP_ONLY`, `SESSION_SAME_SITE`, `SESSION_DOMAIN` | Database sessions by default; production must enable encryption, secure and HttpOnly cookies and an appropriate same-site value. Set `SESSION_DOMAIN` to the controlled shared parent domain only when SPA and API are separate subdomains; leave unset for a same-origin proxy. |
-| `SANCTUM_STATEFUL_DOMAINS` | Explicit SPA host(s) allowed to use stateful Sanctum auth; no wildcard or localhost in production. |
+| `SESSION_DRIVER`, `SESSION_ENCRYPT`, `SESSION_SECURE_COOKIE`, `SESSION_HTTP_ONLY` | Database-backed session storage remains configured and production must enable encryption, secure and HttpOnly cookies. API authentication uses bearer tokens, not cross-site cookies; leave `SESSION_DOMAIN`/`SESSION_SAME_SITE` at safe defaults rather than targeting unrelated public suffixes. |
 | `CORS_ALLOWED_ORIGINS` | Explicit comma-separated SPA origin(s) over HTTPS; no wildcard or local origins in production. |
 | `LOG_LEVEL` | Use `warning` or `error` in production; never `debug`. |
 | `MAIL_*` | Default `MAIL_MAILER=log` writes verification/reset emails to logs; configure a real transport (SMTP/API) for production. |
@@ -284,15 +283,15 @@ Wasmer managed MySQL. This repository contains the deployment configuration;
 the external apps, managed database and secrets must be provisioned by the
 operator.
 
-**Same-site requirement:** Sanctum cookie SPA authentication requires the SPA
-and API to be same-site. Use a shared parent custom domain (for example
-`https://app.example.com` and `https://api.example.com`) or expose the API
-through a same-origin proxy/reverse proxy that supports the API's 10 MB
-document uploads. Default unrelated `*.vercel.app` and `*.wasmer.app` origins
-will not work reliably with cookie auth; do not use wildcard CORS or
-`SESSION_SAME_SITE=none` as a workaround. See
+**Cross-site bearer authentication:** The SPA stores its Sanctum bearer token
+in `sessionStorage` and sends it in the `Authorization` header, so unrelated
+`*.vercel.app` and `*.wasmer.app` origins can communicate without cross-site
+cookies. Keep `CORS_ALLOWED_ORIGINS` explicit and `supports_credentials=false`
+(the committed default), and do not configure `SESSION_DOMAIN`,
+`SESSION_SAME_SITE=none`, or `SANCTUM_STATEFUL_DOMAINS` as a cookie workaround.
+See
 [`nexus-platform-api/docs/PRODUCTION-SECURITY.md`](nexus-platform-api/docs/PRODUCTION-SECURITY.md)
-for both supported topologies and the full variable reference.
+for the full variable reference.
 
 ### Backend (Wasmer)
 1. Create a Wasmer app whose Root Directory is `nexus-platform-api` (so the
@@ -313,10 +312,11 @@ for both supported topologies and the full variable reference.
    `APP_URL=https://<api-host>`, `FRONTEND_URL=https://<spa-host>`,
    `LOG_LEVEL=warning`, `SESSION_ENCRYPT=true`,
    `SESSION_SECURE_COOKIE=true`, `SESSION_HTTP_ONLY=true`,
-   `SESSION_SAME_SITE=lax`, explicit `SANCTUM_STATEFUL_DOMAINS`,
-   explicit `CORS_ALLOWED_ORIGINS=https://<spa-host>`, and `SESSION_DOMAIN`
-   (shared parent domain for separate subdomains, or unset for same-origin
-   proxy). Keep secrets out of Git.
+   `CACHE_STORE=database`, `QUEUE_CONNECTION=database`,
+   `SESSION_DRIVER=database`, and explicit
+   `CORS_ALLOWED_ORIGINS=https://<spa-host>`. Leave `SESSION_DOMAIN` and
+   `SANCTUM_STATEFUL_DOMAINS` unset for cross-site bearer auth. Keep secrets
+   out of Git.
 4. Apply pending migrations once against the managed database
    (`php artisan migrate --force`), then run `php artisan security:check`.
    Never run `migrate:fresh`, `db:wipe`, or demo seeders in production. Verify
@@ -338,10 +338,11 @@ for both supported topologies and the full variable reference.
    API origin (for example `https://api.example.com`), or to the frontend origin
    if using a same-origin API proxy. Never set it to `localhost`; production
    builds reject missing, malformed or loopback values.
-3. Ensure the deployed SPA host/origin is listed in the API's
-   `SANCTUM_STATEFUL_DOMAINS`, `CORS_ALLOWED_ORIGINS` and `FRONTEND_URL`.
-4. Verify login, session restore via `/api/v1/auth/me`, CSRF-protected write
-   requests, downloads and logout against the live HTTPS origins.
+3. Ensure the deployed SPA origin is listed in the API's
+   `CORS_ALLOWED_ORIGINS` and `FRONTEND_URL`.
+4. Verify registration/login token issuance, token restore via
+   `/api/v1/auth/me`, authenticated write requests, downloads and logout
+   (token revocation) against the live HTTPS origins.
 
 ---
 

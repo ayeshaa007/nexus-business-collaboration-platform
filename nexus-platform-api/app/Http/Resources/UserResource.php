@@ -12,12 +12,25 @@ use Illuminate\Http\Resources\Json\JsonResource;
  */
 class UserResource extends JsonResource
 {
+    private ?User $viewer = null;
+
+    /**
+     * Explicitly set the viewer for responses where no session is established
+     * (for example the token returned by registration or login).
+     */
+    public function forViewer(?User $viewer): static
+    {
+        $this->viewer = $viewer;
+
+        return $this;
+    }
+
     /**
      * @return array<string, mixed>
      */
     public function toArray(Request $request): array
     {
-        $viewer = $request->user();
+        $viewer = $this->viewer ?? $request->user();
         $canSeeEmail = $viewer !== null
             && ($viewer->is($this->resource) || $viewer->isAdmin());
 

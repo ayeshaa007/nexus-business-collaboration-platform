@@ -13,11 +13,11 @@ use App\Http\Responses\ApiResponse;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Str;
+use Laravel\Sanctum\PersonalAccessToken;
 use Throwable;
 
 class AuthController extends Controller
@@ -47,7 +47,7 @@ class AuthController extends Controller
             return $user;
         });
 
-        $this->establishSession($request, $user);
+        $token = $user->createToken('nexus-auth-token')->plainTextToken;
 
         try {
             $user->sendEmailVerificationNotification();
@@ -58,7 +58,13 @@ class AuthController extends Controller
         }
 
         return ApiResponse::success(
-            new UserResource($user->loadProfile()),
+            [
+                // The account is not logged into a cookie session, but the
+                // response is still the user's own profile, so expose email.
+                'user' => (new UserResource($user->loadProfile()))->forViewer($user),
+                'token' => $token,
+                'tokenType' => 'Bearer',
+            ],
             'Account created successfully. Please verify your email address.',
             201,
         );
@@ -87,10 +93,16 @@ class AuthController extends Controller
             return ApiResponse::error('The selected account type does not match this account.', 422);
         }
 
-        $this->establishSession($request, $user);
+        $token = $user->createToken('nexus-auth-token')->plainTextToken;
 
         return ApiResponse::success(
-            new UserResource($user->loadProfile()),
+            [
+                // There is no cookie session, but the signed-in user should
+                // still see their own email address in the returned profile.
+                'user' => (new UserResource($user->loadProfile()))->forViewer($user),
+                'token' => $token,
+                'tokenType' => 'Bearer',
+            ],
             'Signed in successfully.',
         );
     }
@@ -105,15 +117,12 @@ class AuthController extends Controller
 
     public function logout(Request $request): JsonResponse
     {
-        Auth::guard('web')->logout();
+        $token = $request->user()?->currentAccessToken();
 
-        // The auth:sanctum middleware switches the default guard for this request;
-        // forget cached guards so the current request also reflects the logout.
-        Auth::forgetGuards();
-
-        if ($request->hasSession()) {
-            $request->session()->invalidate();
-            $request->session()->regenerateToken();
+        // Requests authenticated with a real bearer token carry a
+        // PersonalAccessToken; transient/session tokens have nothing to revoke.
+        if ($token instanceof PersonalAccessToken) {
+            $token->delete();
         }
 
         return ApiResponse::success(null, 'Signed out successfully.');
@@ -150,14 +159,5 @@ class AuthController extends Controller
         }
 
         return ApiResponse::success(null, 'Password reset successfully. You can now sign in.');
-    }
-
-    private function establishSession(Request $request, User $user): void
-    {
-        Auth::guard('web')->login($user);
-
-        if ($request->hasSession()) {
-            $request->session()->regenerate();
-        }
     }
 }

@@ -52,7 +52,7 @@ class ApiFoundationTest extends TestCase
             ->assertJsonPath('message', 'Method not allowed.');
     }
 
-    public function test_api_responses_allow_the_configured_spa_origin_with_credentials(): void
+    public function test_api_responses_allow_the_configured_spa_origin_without_credentials(): void
     {
         config(['cors.allowed_origins' => ['http://localhost:5173']]);
 
@@ -63,10 +63,10 @@ class ApiFoundationTest extends TestCase
         $response
             ->assertOk()
             ->assertHeader('Access-Control-Allow-Origin', 'http://localhost:5173')
-            ->assertHeader('Access-Control-Allow-Credentials', 'true');
+            ->assertHeaderMissing('Access-Control-Allow-Credentials');
     }
 
-    public function test_cors_preflight_requests_receive_credentials_headers(): void
+    public function test_cors_preflight_requests_allow_the_authorization_header_without_credentials(): void
     {
         config(['cors.allowed_origins' => ['http://localhost:5173']]);
 
@@ -74,22 +74,23 @@ class ApiFoundationTest extends TestCase
             ->withHeaders([
                 'Origin' => 'http://localhost:5173',
                 'Access-Control-Request-Method' => 'GET',
-                'Access-Control-Request-Headers' => 'Content-Type, X-XSRF-TOKEN',
+                'Access-Control-Request-Headers' => 'Content-Type, Authorization',
             ])
             ->options('/api/v1');
 
         $response
             ->assertNoContent()
             ->assertHeader('Access-Control-Allow-Origin', 'http://localhost:5173')
-            ->assertHeader('Access-Control-Allow-Credentials', 'true');
+            ->assertHeaderMissing('Access-Control-Allow-Credentials');
+
+        $allowedHeaders = strtolower((string) $response->headers->get('Access-Control-Allow-Headers'));
+
+        $this->assertStringContainsString('authorization', $allowedHeaders);
+        $this->assertStringContainsString('content-type', $allowedHeaders);
     }
 
-    public function test_sanctum_csrf_cookie_endpoint_is_available(): void
+    public function test_bearer_token_cors_configuration_disables_credentials(): void
     {
-        $response = $this->get('/sanctum/csrf-cookie');
-
-        $response
-            ->assertNoContent()
-            ->assertCookie('XSRF-TOKEN');
+        $this->assertFalse((bool) config('cors.supports_credentials'));
     }
 }

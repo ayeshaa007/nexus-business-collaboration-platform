@@ -34,7 +34,7 @@ class EmailVerificationTest extends TestCase
         ]);
 
         $response->assertCreated()
-            ->assertJsonPath('data.emailVerified', false);
+            ->assertJsonPath('data.user.emailVerified', false);
 
         $user = User::query()->where('email', 'unverified@example.com')->firstOrFail();
 

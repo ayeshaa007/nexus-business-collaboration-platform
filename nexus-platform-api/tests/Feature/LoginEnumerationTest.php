@@ -104,8 +104,8 @@ class LoginEnumerationTest extends TestCase
             'role' => 'entrepreneur',
         ])->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('data.id', $user->public_id);
+            ->assertJsonPath('data.user.id', $user->public_id);
 
-        $this->assertAuthenticatedAs($user);
+        $this->assertGuest();
     }
 }

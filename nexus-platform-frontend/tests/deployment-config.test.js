@@ -26,15 +26,20 @@ test('production builds require an explicit non-loopback API origin', () => {
   assert.match(viteConfig, /must not point at a local development host/);
 });
 
-test('Sanctum cookie handling is preserved', () => {
+test('API client uses Sanctum bearer tokens without the cookie/CSRF flow', () => {
   const client = read('src/api/client.js');
+  const authToken = read('src/api/authToken.js');
 
-  assert.match(client, /credentials: 'include'/);
-  assert.match(client, /sanctum\/csrf-cookie/);
-  assert.match(client, /X-XSRF-TOKEN/);
+  assert.match(client, /readAuthorizationHeader/);
+  assert.match(authToken, /Authorization: `Bearer \$\{token\}`/);
+  assert.match(authToken, /sessionStorage/);
+  assert.doesNotMatch(client, /sanctum\/csrf-cookie/);
+  assert.doesNotMatch(client, /X-XSRF-TOKEN/);
+  assert.doesNotMatch(client, /credentials:\s*['"]include['"]/);
+  assert.match(client, /credentials: 'omit'/);
 });
 
-test('expired cookie sessions clear stale auth state after a 401', () => {
+test('expired bearer sessions clear stale auth state after a 401', () => {
   const client = read('src/api/client.js');
   const authContext = read('src/context/AuthContext.jsx');
 

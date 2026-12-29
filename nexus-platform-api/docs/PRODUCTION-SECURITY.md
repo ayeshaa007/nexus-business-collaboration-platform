@@ -1,8 +1,10 @@
 # Production Security Configuration
 
-This application is an API backend for a React SPA using Sanctum's cookie-based
-(stateful) authentication. Local development intentionally runs over plain HTTP
-with debug enabled. Production must be configured differently.
+This application is an API backend for a React SPA using Sanctum's bearer-token
+authentication: registration and login return a personal access token that the
+SPA sends in the `Authorization: Bearer <token>` header. Local development
+intentionally runs over plain HTTP with debug enabled. Production must be
+configured differently.
 
 Use placeholders such as `https://api.example.com` and `https://app.example.com`
 below only as examples. Replace them with the real deployment domains.
@@ -13,7 +15,7 @@ below only as examples. Replace them with the real deployment domains.
 | --- | --- | --- |
 | `APP_ENV` | `production` | Enables production safety checks and disables local-only behaviour. |
 | `APP_DEBUG` | `false` | Prevents stack traces, SQL fragments, file paths and exception messages from reaching API clients. |
-| `APP_KEY` | valid 32-byte key | Required for encryption, signed URLs and secure sessions. Generate with `php artisan key:generate`; store as a secret. |
+| `APP_KEY` | valid 32-byte key | Required for encryption and signed URLs. Generate with `php artisan key:generate`; store as a secret. |
 | `APP_URL` | `https://<api-host>` | Used for signed URLs and absolute links. Must be HTTPS. |
 | `FRONTEND_URL` | `https://<spa-host>` | Used for password reset and email verification links. Must be HTTPS and non-local. |
 | `DB_CONNECTION` | `mysql` | The application is deployed against MySQL. |
@@ -21,11 +23,16 @@ below only as examples. Replace them with the real deployment domains.
 | `SESSION_ENCRYPT` | `true` | Encrypts session payloads. |
 | `SESSION_SECURE_COOKIE` | `true` | Session cookies are only sent over HTTPS. |
 | `SESSION_HTTP_ONLY` | `true` | Prevents JavaScript from reading the session cookie. |
-| `SESSION_SAME_SITE` | `lax` or `strict` | Appropriate same-site protection. Do not use `none` as a workaround for unrelated domains. |
-| `SESSION_DOMAIN` | deployment-specific | Set to the shared controlled parent domain (for example `.example.com`) when the SPA and API are separate subdomains under it; leave unset for a same-origin proxy. Never target an unrelated public suffix such as `.vercel.app` or `.wasmer.app`. |
-| `SANCTUM_STATEFUL_DOMAINS` | explicit SPA host(s) | Host names (without scheme) of the SPA that calls the API. Never wildcard. Must not contain `localhost` in production. |
-| `CORS_ALLOWED_ORIGINS` | explicit SPA origin(s) over HTTPS | Never wildcard. Must not contain local development origins in production. |
+| `SESSION_DRIVER` | `database` | Persistent session storage; requires the sessions table migration. |
+| `CACHE_STORE` | `database` (or another shared store) | Shared cache for throttling and scheduler locks; requires the cache tables migration. |
+| `QUEUE_CONNECTION` | `database` | Durable queue configuration; requires the jobs tables migration. |
+| `CORS_ALLOWED_ORIGINS` | explicit SPA origin(s) over HTTPS | Never wildcard. Must include the real SPA origin and must not contain local development origins in production. CORS `supports_credentials` remains `false`. |
 | `LOG_LEVEL` | `warning` or `error` | Avoid debug-level logging in production. |
+
+Do not configure `SESSION_DOMAIN`, `SESSION_SAME_SITE=none`, or
+`SANCTUM_STATEFUL_DOMAINS` as cross-site cookie workarounds. The API uses bearer
+tokens and does not enable Sanctum's stateful cookie middleware; `custom`
+`SESSION_SAME_SITE` defaults (lax) remain safe for same-origin session usage.
 
 Also ensure:
 
@@ -42,34 +49,22 @@ Also ensure:
 
 ## Deployment architecture: Vercel SPA + Wasmer API
 
-Sanctum's cookie-based SPA authentication requires the SPA and API to be
-same-site. Browsers treat unrelated `*.vercel.app` and `*.wasmer.app` origins
-as different sites, which breaks the readable `XSRF-TOKEN` cookie and blocks
-or partitions the session cookie. Do not solve this with `SESSION_SAME_SITE=none`
-or wildcard origins.
+The SPA stores the bearer token returned by register/login in `sessionStorage`
+for the tab lifetime and sends it as `Authorization: Bearer <token>`. It does
+not use cookies, CSRF endpoints, or credentialed requests, so unrelated
+`*.vercel.app` and `*.wasmer.app` origins can communicate safely over HTTPS.
 
-Use one of these supported topologies:
-
-1. **Shared parent custom domain (recommended):** serve the Vercel frontend at
-   `https://app.example.com` and the Wasmer API at `https://api.example.com`.
-   Configure `VITE_API_URL=https://api.example.com`, `APP_URL=https://api.example.com`,
-   `FRONTEND_URL=https://app.example.com`,
-   `SANCTUM_STATEFUL_DOMAINS=app.example.com`,
-   `CORS_ALLOWED_ORIGINS=https://app.example.com`,
-   `SESSION_DOMAIN=.example.com`, `SESSION_SAME_SITE=lax`, and the secure
-   session cookie settings above.
-2. **Same-origin proxy:** expose the API under the same frontend origin with a
-   reverse proxy that forwards `/api/:path*` and `/sanctum/csrf-cookie` to the
-   Wasmer API (for example a Vercel external rewrite configured with the real
-   API URL). Then set `SESSION_DOMAIN` unset,
-   `SANCTUM_STATEFUL_DOMAINS=<frontend-host>`, `CORS_ALLOWED_ORIGINS=https://<frontend-host>`,
-   and `VITE_API_URL=https://<frontend-host>`. The proxy must not cache API or
-   CSRF routes, must preserve the browser `Origin`/`Referer` headers so Sanctum
-   recognizes the stateful frontend, and must support document uploads up to
-   10 MB multipart bodies (the app's document limit) as well as streamed
-   downloads. The committed `vercel.json` intentionally contains only the SPA
-   rewrite; add any proxy rule in the deployment configuration with the real
-   API destination, never a placeholder or localhost.
+- Configure `VITE_API_URL` to the real HTTPS API origin (for example
+  `https://api.example.com`), `APP_URL` to the same API origin, `FRONTEND_URL`
+  to the real SPA origin (for example `https://app.example.com`), and
+  `CORS_ALLOWED_ORIGINS` to the exact SPA origin(s).
+- Keep CORS `supports_credentials` disabled (`false`) and allow the
+  `Authorization` header. Never use wildcard origins in production.
+- Do not use `SESSION_DOMAIN`, `SESSION_SAME_SITE=none`, or
+  `SANCTUM_STATEFUL_DOMAINS` as cross-site cookie workarounds. Sanctum's
+  stateful API middleware is intentionally not registered.
+- A same-origin reverse proxy remains optional, but is not required for the
+  bearer-token flow.
 
 ### Wasmer API configuration
 
@@ -106,8 +101,9 @@ Use one of these supported topologies:
   frontend origin when using the same-origin proxy (topology 2). Production
   builds reject missing, malformed and loopback values; never set it to
   `localhost`.
-- Ensure the Wasmer API's `SANCTUM_STATEFUL_DOMAINS`, `CORS_ALLOWED_ORIGINS` and
-  `FRONTEND_URL` match the deployed SPA host/origin.
+- Ensure the Wasmer API's `CORS_ALLOWED_ORIGINS` and `FRONTEND_URL` match the
+  deployed SPA origin. The SPA sends bearer tokens in the `Authorization`
+  header and never relies on cookies or CSRF.
 
 ### Database and migrations
 
@@ -118,10 +114,10 @@ Use one of these supported topologies:
   database, then verify `GET /api/v1/health` reports `database: ok`.
 - Never run `migrate:fresh`, `db:wipe`, `migrate:reset`, or seeders in
   production.
-- Database-backed sessions, cache, queue batch/failed records and scheduler
-  locks need the standard Laravel migrations applied. Keep `CACHE_STORE=database`
-  (or another shared cache) so the scheduler's `withoutOverlapping()` lock is
-  shared across instances.
+- Database-backed personal access tokens, sessions, cache, queue
+  batch/failed records and scheduler locks need the standard Laravel migrations
+  applied. Keep `CACHE_STORE=database` (or another shared cache) so the
+  scheduler's `withoutOverlapping()` lock is shared across instances.
 
 ## Email verification
 

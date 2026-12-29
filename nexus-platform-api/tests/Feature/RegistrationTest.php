@@ -18,7 +18,7 @@ class RegistrationTest extends TestCase
         $this->withHeader('Origin', 'http://localhost:5173');
     }
 
-    public function test_entrepreneur_can_register_and_receives_a_session(): void
+    public function test_entrepreneur_can_register_and_receives_a_bearer_token(): void
     {
         $response = $this->postJson('/api/v1/auth/register', [
             'name' => 'New Entrepreneur',
@@ -30,16 +30,28 @@ class RegistrationTest extends TestCase
 
         $response->assertCreated()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('data.email', 'new.entrepreneur@example.com')
-            ->assertJsonPath('data.role', 'entrepreneur')
-            ->assertJsonPath('data.profile.startupName', null)
+            ->assertJsonPath('data.user.email', 'new.entrepreneur@example.com')
+            ->assertJsonPath('data.user.role', 'entrepreneur')
+            ->assertJsonPath('data.user.profile.startupName', null)
+            ->assertJsonPath('data.tokenType', 'Bearer')
+            ->assertJsonMissingPath('data.user.password')
             ->assertJsonMissingPath('data.password');
+
+        $this->assertIsString($response->json('data.token'));
+        $this->assertNotSame('', $response->json('data.token'));
 
         $user = User::query()->where('email', 'new.entrepreneur@example.com')->firstOrFail();
 
         $this->assertSame(26, strlen($user->public_id));
         $this->assertDatabaseHas('entrepreneur_profiles', ['user_id' => $user->id]);
-        $this->assertAuthenticatedAs($user);
+        $this->assertDatabaseHas('personal_access_tokens', [
+            'tokenable_id' => $user->id,
+            'tokenable_type' => User::class,
+        ]);
+
+        // Registration must not establish a cookie session; the returned
+        // bearer token is the only credential issued.
+        $this->assertGuest();
     }
 
     public function test_investor_can_register(): void
@@ -53,7 +65,7 @@ class RegistrationTest extends TestCase
         ]);
 
         $response->assertCreated()
-            ->assertJsonPath('data.role', 'investor');
+            ->assertJsonPath('data.user.role', 'investor');
 
         $user = User::query()->where('email', 'new.investor@example.com')->firstOrFail();
 

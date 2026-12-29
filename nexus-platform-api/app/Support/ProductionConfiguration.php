@@ -85,17 +85,11 @@ final class ProductionConfiguration
             }
         }
 
-        $stateful = array_map('strval', (array) config('sanctum.stateful', []));
-
-        if ($stateful === [] || in_array('*', $stateful, true)) {
-            $issues[] = 'SANCTUM_STATEFUL_DOMAINS must list explicit SPA domains (no wildcard).';
-        }
-
-        foreach ($stateful as $domain) {
-            if (self::isLocalHost($domain)) {
-                $issues[] = 'SANCTUM_STATEFUL_DOMAINS must not contain local development hosts.';
-                break;
-            }
+        // The SPA authenticates with Authorization bearer tokens, not
+        // cross-site cookies. Credentialed CORS would enable a cookie flow
+        // that is neither needed nor supported across unrelated domains.
+        if (config('cors.supports_credentials')) {
+            $issues[] = 'CORS supports_credentials must be false for bearer-token authentication.';
         }
 
         return array_values(array_unique($issues));
@@ -123,11 +117,11 @@ final class ProductionConfiguration
         }
 
         if (in_array('*', (array) config('cors.allowed_origins', []), true)) {
-            $issues[] = 'Credentialed CORS requests must not allow every origin.';
+            $issues[] = 'CORS must not allow every origin.';
         }
 
-        if (in_array('*', (array) config('sanctum.stateful', []), true)) {
-            $issues[] = 'Sanctum stateful authentication must not allow every domain.';
+        if (config('cors.supports_credentials')) {
+            $issues[] = 'CORS supports_credentials must be false for bearer-token authentication.';
         }
 
         return $issues;

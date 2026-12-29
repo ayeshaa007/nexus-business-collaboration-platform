@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { authApi } from '../api/auth';
+import { clearAuthToken, readAuthToken, saveAuthToken } from '../api/authToken';
 import { SESSION_EXPIRED_EVENT } from '../api/client';
 import { normalizeUser } from '../utils/apiModels';
 
@@ -15,10 +16,13 @@ export const AuthProvider = ({ children }) => {
     userRef.current = user;
   }, [user]);
 
-  // An authenticated API call returning 401 means the cookie session expired.
-  // Clear the stale user so protected routes return to the sign-in page.
+  // An authenticated API call returning 401 means the bearer token is invalid
+  // or expired. Clear the stored token and stale user so protected routes
+  // return to the sign-in page.
   useEffect(() => {
     const handleSessionExpired = () => {
+      clearAuthToken();
+
       if (!userRef.current) return;
 
       userRef.current = null;
@@ -30,15 +34,26 @@ export const AuthProvider = ({ children }) => {
     return () => window.removeEventListener(SESSION_EXPIRED_EVENT, handleSessionExpired);
   }, []);
 
-  // Restore the Sanctum session from the HttpOnly cookie on first load.
+  // Restore the user from the stored bearer token on first load. Without a
+  // token there is no session to restore, so avoid an unnecessary 401 call.
   useEffect(() => {
     let isActive = true;
+
+    if (!readAuthToken()) {
+      setIsLoading(false);
+      return () => {
+        isActive = false;
+      };
+    }
 
     const restoreSession = async () => {
       try {
         const currentUser = await authApi.me();
         if (isActive) setUser(normalizeUser(currentUser));
       } catch (error) {
+        // An invalid or expired token cannot be reused.
+        clearAuthToken();
+
         // 401 simply means there is no active session.
         if (isActive && error.status !== 401 && error.status !== 0) {
           console.error('Unable to restore session:', error);
@@ -57,8 +72,10 @@ export const AuthProvider = ({ children }) => {
 
   const login = useCallback(async (email, password, role) => {
     try {
-      const loggedInUser = await authApi.login({ email, password, role });
-      setUser(normalizeUser(loggedInUser));
+      const payload = await authApi.login({ email, password, role });
+      saveAuthToken(payload.token);
+      const loggedInUser = normalizeUser(payload.user);
+      setUser(loggedInUser);
       toast.success('Successfully logged in!');
       return loggedInUser;
     } catch (error) {
@@ -69,14 +86,16 @@ export const AuthProvider = ({ children }) => {
 
   const register = useCallback(async (name, email, password, role) => {
     try {
-      const registeredUser = await authApi.register({
+      const payload = await authApi.register({
         name,
         email,
         password,
         password_confirmation: password,
         role,
       });
-      setUser(normalizeUser(registeredUser));
+      saveAuthToken(payload.token);
+      const registeredUser = normalizeUser(payload.user);
+      setUser(registeredUser);
       toast.success('Account created. Please verify your email address.');
       return registeredUser;
     } catch (error) {
@@ -118,6 +137,9 @@ export const AuthProvider = ({ children }) => {
         toast.error(error.message);
       }
     } finally {
+      // Local sign-out must always complete, even if the token was already
+      // expired or the API request failed.
+      clearAuthToken();
       setUser(null);
     }
   }, []);
