@@ -1,4 +1,5 @@
 import { readAuthorizationHeader } from './authToken';
+import { fetchWithNetworkRetry } from './networkRetry';
 
 const API_BASE_URL = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
 const API_PREFIX = '/api/v1';
@@ -64,13 +65,17 @@ async function request(path, { method = 'GET', body, headers: extraHeaders = {} 
 
   let response;
   try {
-    response = await fetch(`${API_BASE_URL}${API_PREFIX}${path}`, {
-      method: upperMethod,
-      credentials: 'omit',
-      headers,
-      body: payload,
-      cache: 'no-store',
-    });
+    response = await fetchWithNetworkRetry(
+      `${API_BASE_URL}${API_PREFIX}${path}`,
+      {
+        method: upperMethod,
+        credentials: 'omit',
+        headers,
+        body: payload,
+        cache: 'no-store',
+      },
+      { path, method: upperMethod },
+    );
   } catch {
     throw new ApiError('Unable to reach the server. Please try again.', 0);
   }

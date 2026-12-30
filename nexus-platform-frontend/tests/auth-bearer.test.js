@@ -96,3 +96,73 @@ test('auth API keeps the existing endpoint contract for bearer requests', () => 
   assert.match(authApi, /me: \(\) => api\.get\('\/auth\/me'\)/);
   assert.match(authApi, /verifyEmail: \(signedUrl\) => api\.getAbsolute\(signedUrl\)/);
 });
+
+test('API client retries transient network failures only for safe requests', async () => {
+  const { fetchWithNetworkRetry, shouldRetryNetworkFailure } = await import(
+    '../src/api/networkRetry.js'
+  );
+
+  assert.equal(shouldRetryNetworkFailure('/deals', 'GET'), true);
+  assert.equal(shouldRetryNetworkFailure('/auth/login', 'POST'), true);
+  assert.equal(shouldRetryNetworkFailure('/auth/register', 'POST'), true);
+  assert.equal(shouldRetryNetworkFailure('/deals', 'POST'), false);
+  assert.equal(shouldRetryNetworkFailure('/deals/1', 'PATCH'), false);
+  assert.equal(shouldRetryNetworkFailure('/deals/1', 'DELETE'), false);
+
+  const attempts = [];
+  const fetchImpl = async () => {
+    attempts.push('attempt');
+    if (attempts.length === 1) throw new TypeError('Failed to fetch');
+    return { ok: true, status: 204 };
+  };
+  const response = await fetchWithNetworkRetry(
+    'https://api.example.test/auth/register',
+    { method: 'POST' },
+    { path: '/auth/register', method: 'POST', fetchImpl, sleep: async () => {} },
+  );
+
+  assert.equal(response.status, 204);
+  assert.equal(attempts.length, 2);
+});
+
+test('API client does not retry unsafe writes and retries only once', async () => {
+  const { fetchWithNetworkRetry } = await import('../src/api/networkRetry.js');
+
+  let unsafeCalls = 0;
+  await assert.rejects(
+    fetchWithNetworkRetry(
+      'https://api.example.test/deals',
+      { method: 'POST' },
+      {
+        path: '/deals',
+        method: 'POST',
+        fetchImpl: async () => {
+          unsafeCalls += 1;
+          throw new TypeError('Failed to fetch');
+        },
+        sleep: async () => {},
+      },
+    ),
+    TypeError,
+  );
+  assert.equal(unsafeCalls, 1);
+
+  let safeCalls = 0;
+  await assert.rejects(
+    fetchWithNetworkRetry(
+      'https://api.example.test/deals',
+      { method: 'GET' },
+      {
+        path: '/deals',
+        method: 'GET',
+        fetchImpl: async () => {
+          safeCalls += 1;
+          throw new TypeError('Failed to fetch');
+        },
+        sleep: async () => {},
+      },
+    ),
+    TypeError,
+  );
+  assert.equal(safeCalls, 2);
+});
