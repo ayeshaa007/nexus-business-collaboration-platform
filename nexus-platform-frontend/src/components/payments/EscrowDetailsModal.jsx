@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
+import { Textarea } from '../ui/Textarea';
 import { paymentsApi } from '../../api/payments';
 import {
   normalizeEscrow,
@@ -29,6 +30,7 @@ import {
   formatWalletMoney,
   makeIdempotencyKey,
   paymentErrorMessage,
+  paymentFieldErrors,
 } from '../../utils/payments';
 import { FundingDealFlow } from './FundingDealFlow';
 
@@ -65,6 +67,7 @@ export const EscrowDetailsModal = ({ escrowId, onClose, onChanged }) => {
   const [busyAction, setBusyAction] = useState('');
   const [confirming, setConfirming] = useState('');
   const [cancelReason, setCancelReason] = useState('');
+  const [fieldErrors, setFieldErrors] = useState({});
   const keys = useRef({});
 
   const load = useCallback(async () => {
@@ -112,6 +115,7 @@ export const EscrowDetailsModal = ({ escrowId, onClose, onChanged }) => {
   const runAction = async (action) => {
     setBusyAction(action);
     setActionError('');
+    setFieldErrors({});
     setSuccess('');
 
     try {
@@ -132,8 +136,12 @@ export const EscrowDetailsModal = ({ escrowId, onClose, onChanged }) => {
       setCancelReason('');
       await refresh();
     } catch (actionFailure) {
-      setActionError(paymentErrorMessage(actionFailure));
-      setConfirming('');
+      const nextFieldErrors = action === 'cancel' ? paymentFieldErrors(actionFailure) : {};
+      setFieldErrors(nextFieldErrors);
+      if (Object.keys(nextFieldErrors).length === 0) {
+        setActionError(paymentErrorMessage(actionFailure));
+        setConfirming('');
+      }
     } finally {
       setBusyAction('');
     }
@@ -341,12 +349,24 @@ export const EscrowDetailsModal = ({ escrowId, onClose, onChanged }) => {
                 </div>
 
                 {confirming === 'cancel' && (
-                  <input
-                    className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none"
+                  <Textarea
+                    label="Cancellation reason (optional)"
                     placeholder="Reason (optional)"
                     value={cancelReason}
                     maxLength={500}
-                    onChange={(event) => setCancelReason(event.target.value)}
+                    rows={2}
+                    error={fieldErrors.reason || fieldErrors.cancellationReason}
+                    helperText={`${cancelReason.length}/500 characters`}
+                    onChange={(event) => {
+                      setCancelReason(event.target.value);
+                      setFieldErrors((previous) => ({
+                        ...previous,
+                        reason: undefined,
+                        cancellationReason: undefined,
+                      }));
+                      setActionError('');
+                    }}
+                    fullWidth
                   />
                 )}
 
@@ -365,6 +385,7 @@ export const EscrowDetailsModal = ({ escrowId, onClose, onChanged }) => {
                     variant="outline"
                     onClick={() => {
                       setConfirming('');
+                      setFieldErrors({});
                       setActionError('');
                     }}
                     disabled={Boolean(busyAction)}

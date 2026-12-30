@@ -1,4 +1,5 @@
 import { format } from 'date-fns';
+import { normalizeFieldErrors } from './validation.js';
 
 export const meetingStatusByValue = {
   scheduled: { label: 'Scheduled', variant: 'primary' },
@@ -270,6 +271,10 @@ export const meetingCounterpart = (meeting, viewerId) => {
 export const meetingErrorMessage = (error) => {
   if (!error) return 'Something went wrong. Please try again.';
 
+  if (error.status === 0) {
+    return 'Unable to reach the server. Please check your connection and try again.';
+  }
+
   if (error.status === 401 || error.status === 419) {
     return 'Your session has expired. Please sign in again.';
   }
@@ -285,15 +290,75 @@ export const meetingErrorMessage = (error) => {
   return error.message || 'Unable to complete the request. Please try again.';
 };
 
-export const meetingFieldErrors = (error) => {
-  const errors = error?.errors || {};
+export const meetingFieldErrors = (error) => normalizeFieldErrors(error);
 
-  return Object.fromEntries(
-    Object.entries(errors).map(([field, messages]) => [
-      field,
-      Array.isArray(messages) ? messages[0] : String(messages),
-    ]),
-  );
+export const validateMeetingForm = (
+  {
+    title = '',
+    description = '',
+    agenda = '',
+    startsAt = '',
+    endsAt = '',
+    timezone = '',
+    meetingType = '',
+    location = '',
+    participantIds = [],
+  } = {},
+  { isEditing = false } = {},
+) => {
+  const errors = {};
+
+  if (!String(title).trim()) {
+    errors.title = 'A meeting title is required.';
+  } else if (String(title).trim().length > 150) {
+    errors.title = 'The meeting title must not exceed 150 characters.';
+  }
+
+  if (!startsAt) {
+    errors.startsAt = 'Start time is required.';
+  }
+
+  if (!endsAt) {
+    errors.endsAt = 'End time is required.';
+  }
+
+  if (startsAt && endsAt) {
+    const start = new Date(startsAt);
+    const end = new Date(endsAt);
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+      errors.endsAt = 'Enter valid start and end times.';
+    } else if (end <= start) {
+      errors.endsAt = 'The end time must be after the start time.';
+    }
+  }
+
+  if (!String(timezone).trim()) {
+    errors.timezone = 'Select a timezone.';
+  }
+
+  if (!['virtual', 'in_person', 'phone', 'other'].includes(meetingType)) {
+    errors.meetingType = 'Select a meeting type.';
+  }
+
+  if (meetingType === 'in_person' && !String(location).trim()) {
+    errors.location = 'A location is required for in-person meetings.';
+  } else if (String(location).length > 255) {
+    errors.location = 'The location must not exceed 255 characters.';
+  }
+
+  if (!isEditing && (!Array.isArray(participantIds) || participantIds.length === 0)) {
+    errors.participantIds = 'Select at least one participant.';
+  }
+
+  if (String(description ?? '').length > 5000) {
+    errors.description = 'The description must not exceed 5000 characters.';
+  }
+
+  if (String(agenda ?? '').length > 5000) {
+    errors.agenda = 'The agenda must not exceed 5000 characters.';
+  }
+
+  return errors;
 };
 
 const activityFieldLabels = {

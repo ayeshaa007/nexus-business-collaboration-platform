@@ -1,56 +1,118 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { User, Lock, Bell, Globe, Palette, CreditCard } from 'lucide-react';
 import { Card, CardHeader, CardBody } from '../../components/ui/Card';
 import { Input } from '../../components/ui/Input';
+import { Textarea } from '../../components/ui/Textarea';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { Avatar } from '../../components/ui/Avatar';
+import { FormAlert } from '../../components/ui/FormAlert';
 import { DemoNotice } from '../../components/security/DemoNotice';
 import { useAuth } from '../../context/AuthContext';
+import {
+  apiErrorMessage,
+  normalizeFieldErrors,
+  validateProfileForm,
+} from '../../utils/validation';
+
+const formFromUser = (user) => ({
+  name: user?.name ?? '',
+  bio: user?.bio ?? '',
+  location: user?.location ?? '',
+});
 
 export const SettingsPage = () => {
   const { user, updateProfile } = useAuth();
-  const [form, setForm] = useState({ name: '', bio: '', location: '' });
+  const [form, setForm] = useState(() => formFromUser(user));
+  const [fieldErrors, setFieldErrors] = useState({});
+  const [formError, setFormError] = useState('');
+  const [success, setSuccess] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+  const nameRef = useRef(null);
+  const locationRef = useRef(null);
+  const bioRef = useRef(null);
 
   useEffect(() => {
     if (!user) return;
 
-    setForm({
-      name: user.name ?? '',
-      bio: user.bio ?? '',
-      location: user.location ?? '',
-    });
+    setForm(formFromUser(user));
+    setFieldErrors({});
+    setFormError('');
+    setSuccess('');
   }, [user]);
 
   if (!user) return null;
 
   const handleChange = (field) => (event) => {
-    setForm((previous) => ({ ...previous, [field]: event.target.value }));
+    const value = event.target.value;
+    setForm((previous) => ({ ...previous, [field]: value }));
+    setFieldErrors((previous) => ({ ...previous, [field]: undefined }));
+    setFormError('');
+    setSuccess('');
   };
 
-  const handleSave = async () => {
+  const handleBlur = (field) => () => {
+    const message = validateProfileForm(form)[field] || '';
+    setFieldErrors((previous) => ({ ...previous, [field]: message || undefined }));
+  };
+
+  const handleSave = async (event) => {
+    event.preventDefault();
+    setFormError('');
+    setSuccess('');
+
+    const validationErrors = validateProfileForm(form);
+    setFieldErrors(validationErrors);
+
+    if (Object.keys(validationErrors).length > 0) {
+      const focusOrder = [
+        ['name', nameRef],
+        ['location', locationRef],
+        ['bio', bioRef],
+      ];
+      const firstInvalid = focusOrder.find(([field]) => validationErrors[field]);
+      firstInvalid?.[1].current?.focus();
+      return;
+    }
+
     setIsSaving(true);
 
     try {
       await updateProfile(user.id, {
-        name: form.name,
-        bio: form.bio,
-        location: form.location,
+        name: form.name.trim(),
+        bio: form.bio.trim(),
+        location: form.location.trim(),
       });
-    } catch {
-      // AuthContext surfaces the validation or request error.
+      setSuccess('Profile updated successfully.');
+    } catch (error) {
+      const serverErrors = normalizeFieldErrors(error);
+      const nextFieldErrors = {};
+      let otherError = '';
+
+      Object.entries(serverErrors).forEach(([field, message]) => {
+        if (['name', 'bio', 'location'].includes(field)) {
+          nextFieldErrors[field] = message;
+        } else if (!otherError) {
+          otherError = message;
+        }
+      });
+
+      setFieldErrors(nextFieldErrors);
+      if (otherError) {
+        setFormError(otherError);
+      } else if (Object.keys(nextFieldErrors).length === 0) {
+        setFormError(apiErrorMessage(error, 'Unable to update your profile. Please try again.'));
+      }
     } finally {
       setIsSaving(false);
     }
   };
 
   const handleCancel = () => {
-    setForm({
-      name: user.name ?? '',
-      bio: user.bio ?? '',
-      location: user.location ?? '',
-    });
+    setForm(formFromUser(user));
+    setFieldErrors({});
+    setFormError('');
+    setSuccess('');
   };
 
   const navItems = [
@@ -77,6 +139,7 @@ export const SettingsPage = () => {
               {navItems.map((item) => (
                 <button
                   key={item.label}
+                  type="button"
                   className={`flex items-center w-full px-3 py-2 text-sm font-medium rounded-md transition-colors ${
                     item.active
                       ? 'text-primary-700 bg-primary-50'
@@ -98,48 +161,91 @@ export const SettingsPage = () => {
             <CardHeader>
               <h2 className="text-lg font-medium text-gray-900">Profile Settings</h2>
             </CardHeader>
-            <CardBody className="space-y-6">
-              <div className="flex items-center gap-6">
-                <Avatar src={user.avatarUrl} alt={user.name} size="xl" />
-                <div>
-                  <Button variant="outline" size="sm">Change Photo</Button>
-                  <p className="mt-2 text-sm text-gray-500">JPG, GIF or PNG. Max size of 800K</p>
+            <CardBody>
+              <form className="space-y-6" onSubmit={handleSave} noValidate>
+                <div className="flex items-center gap-6">
+                  <Avatar src={user.avatarUrl} alt={user.name} size="xl" />
+                  <div>
+                    <Button type="button" variant="outline" size="sm" disabled>
+                      Change Photo
+                    </Button>
+                    <p className="mt-2 text-sm text-gray-500">
+                      Photo uploads are not available in this build.
+                    </p>
+                  </div>
                 </div>
-              </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <Input
-                  label="Full Name"
-                  value={form.name}
-                  onChange={handleChange('name')}
-                />
-                <Input label="Email" type="email" value={user.email ?? ''} disabled />
-                <Input label="Role" value={user.role} disabled />
-                <Input
-                  label="Location"
-                  value={form.location}
-                  onChange={handleChange('location')}
-                />
-              </div>
+                {formError && <FormAlert>{formError}</FormAlert>}
+                {success && (
+                  <FormAlert variant="success" title="Saved">
+                    {success}
+                  </FormAlert>
+                )}
 
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Bio</label>
-                <textarea
-                  className="w-full rounded-md border border-gray-300 shadow-sm focus:border-primary-500 focus:ring-1 focus:ring-primary-500 p-2.5 text-sm"
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  <Input
+                    ref={nameRef}
+                    label="Full Name"
+                    value={form.name}
+                    onChange={handleChange('name')}
+                    onBlur={handleBlur('name')}
+                    error={fieldErrors.name}
+                    maxLength={255}
+                    autoComplete="name"
+                    required
+                    fullWidth
+                    disabled={isSaving}
+                  />
+                  <Input
+                    label="Email"
+                    type="email"
+                    value={user.email ?? ''}
+                    disabled
+                    fullWidth
+                  />
+                  <Input label="Role" value={user.role} disabled fullWidth />
+                  <Input
+                    ref={locationRef}
+                    label="Location"
+                    value={form.location}
+                    onChange={handleChange('location')}
+                    onBlur={handleBlur('location')}
+                    error={fieldErrors.location}
+                    maxLength={255}
+                    autoComplete="address-level2"
+                    fullWidth
+                    disabled={isSaving}
+                  />
+                </div>
+
+                <Textarea
+                  ref={bioRef}
+                  label="Bio"
                   rows={4}
+                  maxLength={2000}
                   value={form.bio}
                   onChange={handleChange('bio')}
+                  onBlur={handleBlur('bio')}
+                  error={fieldErrors.bio}
+                  helperText={`${form.bio.length}/2000 characters`}
+                  fullWidth
+                  disabled={isSaving}
                 />
-              </div>
 
-              <div className="flex justify-end gap-3">
-                <Button variant="outline" onClick={handleCancel} disabled={isSaving}>
-                  Cancel
-                </Button>
-                <Button onClick={handleSave} disabled={isSaving}>
-                  {isSaving ? 'Saving…' : 'Save Changes'}
-                </Button>
-              </div>
+                <div className="flex justify-end gap-3">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={handleCancel}
+                    disabled={isSaving}
+                  >
+                    Cancel
+                  </Button>
+                  <Button type="submit" isLoading={isSaving}>
+                    {isSaving ? 'Saving…' : 'Save Changes'}
+                  </Button>
+                </div>
+              </form>
             </CardBody>
           </Card>
 

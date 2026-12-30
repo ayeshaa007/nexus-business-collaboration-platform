@@ -2,7 +2,9 @@ import React from 'react';
 import { Search, Book, MessageCircle, Phone, Mail, ExternalLink } from 'lucide-react';
 import { Card, CardHeader, CardBody } from '../../components/ui/Card';
 import { Input } from '../../components/ui/Input';
+import { Textarea } from '../../components/ui/Textarea';
 import { Button } from '../../components/ui/Button';
+import { DemoNotice } from '../../components/security/DemoNotice';
 
 const faqs = [
   {
@@ -113,20 +115,25 @@ export const HelpPage = () => {
           <h2 className="text-lg font-medium text-gray-900">Still need help?</h2>
         </CardHeader>
         <CardBody>
-          <form className="space-y-6 max-w-2xl" onSubmit={(e) => e.preventDefault()}>
+          <form className="space-y-6 max-w-2xl" onSubmit={(e) => e.preventDefault()} noValidate>
+            <DemoNotice>
+              Support messaging is not connected in this build. This contact form is a preview
+              only and does not send messages.
+            </DemoNotice>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <Input label="Name" placeholder="Your name" />
-              <Input label="Email" type="email" placeholder="your@email.com" />
+              <Input label="Name" placeholder="Your name" disabled fullWidth />
+              <Input label="Email" type="email" placeholder="your@email.com" disabled fullWidth />
             </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Message</label>
-              <textarea
-                className="w-full rounded-md border border-gray-300 shadow-sm focus:border-primary-500 focus:ring-1 focus:ring-primary-500 p-2.5 text-sm"
-                rows={4}
-                placeholder="How can we help you?"
-              />
-            </div>
-            <Button type="submit">Send Message</Button>
+            <Textarea
+              label="Message"
+              rows={4}
+              placeholder="How can we help you?"
+              disabled
+              fullWidth
+            />
+            <Button type="submit" disabled>
+              Send Message
+            </Button>
           </form>
         </CardBody>
       </Card>

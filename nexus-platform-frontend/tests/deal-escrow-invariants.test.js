@@ -50,7 +50,8 @@ test('deal details form disables locked financial fields and explains why', () =
   assert.match(dealDetailsModal, /payload\.proposedAmount/);
   assert.match(dealDetailsModal, /payload\.currency/);
   assert.ok(
-    (dealDetailsModal.match(/disabled=\{financialTermsLocked\}/g) || []).length >= 2,
+    (dealDetailsModal.match(/disabled=\{financialTermsLocked(?:\s*\|\|\s*isSaving)?\}/g) || [])
+      .length >= 2,
     'both proposed amount and currency controls must be disabled when locked',
   );
   assert.match(dealDetailsModal, /Locked after acceptance or once an escrow exists/);

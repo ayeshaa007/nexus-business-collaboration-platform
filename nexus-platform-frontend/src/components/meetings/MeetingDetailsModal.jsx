@@ -20,6 +20,7 @@ import {
 import { Avatar } from '../ui/Avatar';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
+import { Textarea } from '../ui/Textarea';
 import { meetingsApi } from '../../api/meetings';
 import { normalizeMeeting, normalizeMeetingActivity } from '../../utils/apiModels';
 import {
@@ -31,6 +32,7 @@ import {
   invitationStatusVariant,
   meetingActivityDescription,
   meetingErrorMessage,
+  meetingFieldErrors,
   meetingStatusLabel,
   meetingStatusVariant,
   meetingTypeLabel,
@@ -63,6 +65,7 @@ export const MeetingDetailsModal = ({
   const [busyAction, setBusyAction] = useState('');
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
+  const [fieldErrors, setFieldErrors] = useState({});
   const [confirmAction, setConfirmAction] = useState('');
 
   const [activities, setActivities] = useState([]);
@@ -118,6 +121,7 @@ export const MeetingDetailsModal = ({
     setActionError('');
     setCancelOpen(false);
     setCancelReason('');
+    setFieldErrors({});
     setConfirmAction('');
     setActivityPage(1);
     setActivities([]);
@@ -144,6 +148,7 @@ export const MeetingDetailsModal = ({
 
     setBusyAction(`respond:${status}`);
     setActionError('');
+    setFieldErrors({});
     setSuccess('');
 
     try {
@@ -161,19 +166,30 @@ export const MeetingDetailsModal = ({
   const cancelMeeting = async () => {
     if (!meeting) return;
 
+    if (cancelReason.length > 1000) {
+      setFieldErrors({ reason: 'The cancellation reason must not exceed 1000 characters.' });
+      return;
+    }
+
     setBusyAction('cancel');
     setActionError('');
+    setFieldErrors({});
     setSuccess('');
 
     try {
-      const response = await meetingsApi.cancel(meeting.id, cancelReason);
+      const response = await meetingsApi.cancel(meeting.id, cancelReason.trim());
       setMeeting(normalizeMeeting(response));
       setSuccess('Meeting cancelled.');
       setCancelOpen(false);
       setCancelReason('');
       await handleChanged();
     } catch (cancelError) {
-      setActionError(meetingErrorMessage(cancelError));
+      const nextFieldErrors = meetingFieldErrors(cancelError);
+      if (nextFieldErrors.reason) {
+        setFieldErrors(nextFieldErrors);
+      } else {
+        setActionError(meetingErrorMessage(cancelError));
+      }
     } finally {
       setBusyAction('');
     }
@@ -184,6 +200,7 @@ export const MeetingDetailsModal = ({
 
     setBusyAction('complete');
     setActionError('');
+    setFieldErrors({});
     setSuccess('');
 
     try {
@@ -204,6 +221,7 @@ export const MeetingDetailsModal = ({
 
     setBusyAction(`remove:${participant.user.id}`);
     setActionError('');
+    setFieldErrors({});
     setSuccess('');
 
     try {
@@ -580,13 +598,20 @@ export const MeetingDetailsModal = ({
             {cancelOpen ? (
               <div className="space-y-2">
                 <p className="text-sm font-medium text-gray-900">Cancel this meeting?</p>
-                <textarea
+                <Textarea
+                  label="Cancellation reason (optional)"
                   value={cancelReason}
-                  onChange={(event) => setCancelReason(event.target.value)}
+                  onChange={(event) => {
+                    setCancelReason(event.target.value);
+                    setFieldErrors((previous) => ({ ...previous, reason: undefined }));
+                    setActionError('');
+                  }}
                   rows={2}
                   maxLength={1000}
+                  error={fieldErrors.reason}
+                  helperText={`${cancelReason.length}/1000 characters`}
                   placeholder="Reason (optional)"
-                  className="block w-full rounded-md border border-gray-300 px-3 py-2 text-sm shadow-sm focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/50"
+                  fullWidth
                 />
                 <div className="flex justify-end gap-2">
                   <Button
@@ -595,6 +620,7 @@ export const MeetingDetailsModal = ({
                     onClick={() => {
                       setCancelOpen(false);
                       setCancelReason('');
+                      setFieldErrors({});
                     }}
                     disabled={busyAction === 'cancel'}
                   >
@@ -695,6 +721,7 @@ export const MeetingDetailsModal = ({
                       leftIcon={<CheckCheck size={14} />}
                       onClick={() => {
                         setConfirmAction('complete');
+                        setFieldErrors({});
                         setActionError('');
                       }}
                     >
@@ -709,6 +736,7 @@ export const MeetingDetailsModal = ({
                       leftIcon={<Ban size={14} />}
                       onClick={() => {
                         setCancelOpen(true);
+                        setFieldErrors({});
                         setActionError('');
                       }}
                     >

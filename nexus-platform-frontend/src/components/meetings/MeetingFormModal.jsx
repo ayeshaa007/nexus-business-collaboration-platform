@@ -1,7 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { AlertCircle, Loader2, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Loader2, X } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
+import { Select } from '../ui/Select';
+import { Textarea } from '../ui/Textarea';
+import { FormAlert } from '../ui/FormAlert';
+import { FieldError } from '../ui/FieldError';
 import { usersApi } from '../../api/users';
 import { dealsApi } from '../../api/deals';
 import { meetingsApi } from '../../api/meetings';
@@ -15,6 +19,7 @@ import {
   toLocalWallClock,
   timezoneOptions,
   toTimeZoneWallClock,
+  validateMeetingForm,
   wallClockToDate,
 } from '../../utils/meetings';
 import { dealStatusLabel } from '../../utils/deals';
@@ -71,6 +76,16 @@ export const MeetingFormModal = ({
   const [fieldErrors, setFieldErrors] = useState({});
   const [submitError, setSubmitError] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+
+  const titleRef = useRef(null);
+  const startsAtRef = useRef(null);
+  const endsAtRef = useRef(null);
+  const timezoneRef = useRef(null);
+  const meetingTypeRef = useRef(null);
+  const locationRef = useRef(null);
+  const participantsRef = useRef(null);
+  const descriptionRef = useRef(null);
+  const agendaRef = useRef(null);
 
   const timezones = useMemo(() => timezoneOptions(), []);
 
@@ -130,6 +145,13 @@ export const MeetingFormModal = ({
   const update = (key, value) => {
     setForm((previous) => ({ ...previous, [key]: value }));
     setFieldErrors((previous) => ({ ...previous, [key]: undefined }));
+    setSubmitError('');
+  };
+
+  const validateField = (field) => () => {
+    const message =
+      validateMeetingForm(form, { isEditing })[field] || '';
+    setFieldErrors((previous) => ({ ...previous, [field]: message || undefined }));
   };
 
   const updateDeal = (dealId) => {
@@ -145,7 +167,12 @@ export const MeetingFormModal = ({
         ? previous.participantIds.filter((id) => allowed.has(id))
         : previous.participantIds,
     }));
-    setFieldErrors((previous) => ({ ...previous, dealId: undefined, participantIds: undefined }));
+    setFieldErrors((previous) => ({
+      ...previous,
+      dealId: undefined,
+      participantIds: undefined,
+    }));
+    setSubmitError('');
   };
 
   const toggleParticipant = (userId) => {
@@ -156,33 +183,29 @@ export const MeetingFormModal = ({
         : [...previous.participantIds, userId],
     }));
     setFieldErrors((previous) => ({ ...previous, participantIds: undefined }));
+    setSubmitError('');
   };
 
   const submit = async (event) => {
     event.preventDefault();
 
-    const validation = {};
-
-    if (!form.title.trim()) {
-      validation.title = 'A meeting title is required.';
-    }
-
-    if (!form.startsAt || !form.endsAt) {
-      validation.endsAt = 'Start and end times are required.';
-    } else if (new Date(form.endsAt) <= new Date(form.startsAt)) {
-      validation.endsAt = 'The end time must be after the start time.';
-    }
-
-    if (!isEditing && form.participantIds.length === 0) {
-      validation.participantIds = 'Select at least one participant.';
-    }
-
-    if (form.meetingType === 'in_person' && !form.location.trim()) {
-      validation.location = 'A location is required for in-person meetings.';
-    }
+    const validation = validateMeetingForm(form, { isEditing });
+    setFieldErrors(validation);
 
     if (Object.keys(validation).length > 0) {
-      setFieldErrors(validation);
+      const focusOrder = [
+        ['title', titleRef],
+        ['startsAt', startsAtRef],
+        ['endsAt', endsAtRef],
+        ['timezone', timezoneRef],
+        ['meetingType', meetingTypeRef],
+        ['location', locationRef],
+        ['participantIds', participantsRef],
+        ['description', descriptionRef],
+        ['agenda', agendaRef],
+      ];
+      const firstInvalid = focusOrder.find(([field]) => validation[field]);
+      firstInvalid?.[1].current?.focus();
       return;
     }
 
@@ -204,7 +227,6 @@ export const MeetingFormModal = ({
 
     setIsSaving(true);
     setSubmitError('');
-    setFieldErrors({});
 
     try {
       const response = isEditing
@@ -214,8 +236,11 @@ export const MeetingFormModal = ({
       onSaved?.(normalizeMeeting(response));
       onClose?.();
     } catch (error) {
-      setFieldErrors(meetingFieldErrors(error));
-      setSubmitError(meetingErrorMessage(error));
+      const nextFieldErrors = meetingFieldErrors(error);
+      setFieldErrors(nextFieldErrors);
+      if (Object.keys(nextFieldErrors).length === 0) {
+        setSubmitError(meetingErrorMessage(error));
+      }
     } finally {
       setIsSaving(false);
     }
@@ -238,159 +263,147 @@ export const MeetingFormModal = ({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-full p-1 hover:bg-gray-100"
+            className="rounded-full p-1 hover:bg-gray-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
             aria-label="Close meeting form"
           >
-            <X size={20} />
+            <X size={20} aria-hidden="true" />
           </button>
         </div>
 
-        <form onSubmit={submit} className="space-y-4 px-5 py-4">
-          {submitError && (
-            <div className="flex items-start gap-2 rounded-lg border border-error-500/40 bg-error-50 p-3 text-sm text-error-700">
-              <AlertCircle size={16} className="mt-0.5 flex-shrink-0" />
-              <span>{submitError}</span>
-            </div>
-          )}
+        <form onSubmit={submit} className="space-y-4 px-5 py-4" noValidate>
+          {submitError && <FormAlert>{submitError}</FormAlert>}
 
           <Input
+            ref={titleRef}
             label="Meeting title"
             value={form.title}
             onChange={(event) => update('title', event.target.value)}
+            onBlur={validateField('title')}
             error={fieldErrors.title}
             placeholder="e.g. Series A intro call"
             maxLength={150}
             fullWidth
             required
+            disabled={isSaving}
           />
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label className="mb-1 block text-sm font-medium text-gray-700">Starts</label>
-              <input
-                type="datetime-local"
-                value={form.startsAt}
-                onChange={(event) => update('startsAt', event.target.value)}
-                className="block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/50"
-                required
-              />
-              {fieldErrors.startsAt && (
-                <p className="mt-1 text-sm text-error-500">{fieldErrors.startsAt}</p>
-              )}
-            </div>
-            <div>
-              <label className="mb-1 block text-sm font-medium text-gray-700">Ends</label>
-              <input
-                type="datetime-local"
-                value={form.endsAt}
-                onChange={(event) => update('endsAt', event.target.value)}
-                className="block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/50"
-                required
-              />
-              {fieldErrors.endsAt && (
-                <p className="mt-1 text-sm text-error-500">{fieldErrors.endsAt}</p>
-              )}
-            </div>
+            <Input
+              ref={startsAtRef}
+              label="Starts"
+              type="datetime-local"
+              value={form.startsAt}
+              onChange={(event) => update('startsAt', event.target.value)}
+              onBlur={validateField('startsAt')}
+              error={fieldErrors.startsAt}
+              fullWidth
+              required
+              disabled={isSaving}
+            />
+            <Input
+              ref={endsAtRef}
+              label="Ends"
+              type="datetime-local"
+              value={form.endsAt}
+              onChange={(event) => update('endsAt', event.target.value)}
+              onBlur={validateField('endsAt')}
+              error={fieldErrors.endsAt}
+              fullWidth
+              required
+              disabled={isSaving}
+            />
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label className="mb-1 block text-sm font-medium text-gray-700">Timezone</label>
-              <select
-                value={form.timezone}
-                onChange={(event) => update('timezone', event.target.value)}
-                className="block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/50"
-              >
-                {timezones.map((zone) => (
-                  <option key={zone} value={zone}>
-                    {zone}
-                  </option>
-                ))}
-              </select>
-              <p className="mt-1 text-xs text-gray-500">
-                Wall-clock times above are interpreted in this timezone.
-              </p>
-              {fieldErrors.timezone && (
-                <p className="mt-1 text-sm text-error-500">{fieldErrors.timezone}</p>
-              )}
-            </div>
-            <div>
-              <label className="mb-1 block text-sm font-medium text-gray-700">Meeting type</label>
-              <select
-                value={form.meetingType}
-                onChange={(event) => update('meetingType', event.target.value)}
-                className="block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/50"
-              >
-                {meetingTypeOptions.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-              {fieldErrors.meetingType && (
-                <p className="mt-1 text-sm text-error-500">{fieldErrors.meetingType}</p>
-              )}
-            </div>
+            <Select
+              ref={timezoneRef}
+              label="Timezone"
+              value={form.timezone}
+              onChange={(event) => update('timezone', event.target.value)}
+              onBlur={validateField('timezone')}
+              error={fieldErrors.timezone}
+              helperText="Wall-clock times above are interpreted in this timezone."
+              fullWidth
+              required
+              disabled={isSaving}
+            >
+              {timezones.map((zone) => (
+                <option key={zone} value={zone}>
+                  {zone}
+                </option>
+              ))}
+            </Select>
+            <Select
+              ref={meetingTypeRef}
+              label="Meeting type"
+              value={form.meetingType}
+              onChange={(event) => update('meetingType', event.target.value)}
+              onBlur={validateField('meetingType')}
+              error={fieldErrors.meetingType}
+              fullWidth
+              required
+              disabled={isSaving}
+            >
+              {meetingTypeOptions.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </Select>
           </div>
 
-          <div>
-            <label className="mb-1 block text-sm font-medium text-gray-700">
-              {form.meetingType === 'virtual'
+          <Input
+            ref={locationRef}
+            label={`${
+              form.meetingType === 'virtual'
                 ? 'Meeting link or details'
                 : form.meetingType === 'phone'
                   ? 'Phone number or dial-in details'
-                  : 'Location'}
-              {form.meetingType !== 'in_person' && (
-                <span className="font-normal text-gray-400"> (optional)</span>
-              )}
-            </label>
-            <input
-              value={form.location}
-              onChange={(event) => update('location', event.target.value)}
-              className="block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/50"
-              placeholder={
-                form.meetingType === 'virtual'
-                  ? 'e.g. Google Meet link (video calling is not included)'
-                  : form.meetingType === 'phone'
-                    ? 'e.g. +1 555 0100'
-                    : 'e.g. 500 Market St, San Francisco'
-              }
-              maxLength={255}
-            />
-            {fieldErrors.location && (
-              <p className="mt-1 text-sm text-error-500">{fieldErrors.location}</p>
-            )}
-          </div>
+                  : 'Location'
+            }${form.meetingType !== 'in_person' ? ' (optional)' : ''}`}
+            value={form.location}
+            onChange={(event) => update('location', event.target.value)}
+            onBlur={validateField('location')}
+            error={fieldErrors.location}
+            placeholder={
+              form.meetingType === 'virtual'
+                ? 'e.g. Google Meet link (video calling is not included)'
+                : form.meetingType === 'phone'
+                  ? 'e.g. +1 555 0100'
+                  : 'e.g. 500 Market St, San Francisco'
+            }
+            maxLength={255}
+            fullWidth
+            required={form.meetingType === 'in_person'}
+            disabled={isSaving}
+          />
 
-          <div>
-            <label className="mb-1 block text-sm font-medium text-gray-700">
-              Related deal <span className="font-normal text-gray-400">(optional)</span>
-            </label>
-            <select
-              value={form.dealId}
-              onChange={(event) => updateDeal(event.target.value)}
-              className="block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/50"
-            >
-              <option value="">No related deal</option>
-              {deals.map((deal) => (
-                <option key={deal.id} value={deal.id}>
-                  {deal.title} ({dealStatusLabel(deal.status)})
-                </option>
-              ))}
-            </select>
-            {form.dealId && (
-              <p className="mt-1 text-xs text-gray-500">
-                Every participant must belong to the selected deal.
-              </p>
-            )}
-            {fieldErrors.dealId && (
-              <p className="mt-1 text-sm text-error-500">{fieldErrors.dealId}</p>
-            )}
-          </div>
+          <Select
+            label="Related deal (optional)"
+            value={form.dealId}
+            onChange={(event) => updateDeal(event.target.value)}
+            onBlur={validateField('dealId')}
+            error={fieldErrors.dealId}
+            helperText={
+              form.dealId ? 'Every participant must belong to the selected deal.' : undefined
+            }
+            fullWidth
+            disabled={isSaving}
+          >
+            <option value="">No related deal</option>
+            {deals.map((deal) => (
+              <option key={deal.id} value={deal.id}>
+                {deal.title} ({dealStatusLabel(deal.status)})
+              </option>
+            ))}
+          </Select>
 
           <div>
             <div className="mb-1 flex items-center justify-between">
-              <label className="block text-sm font-medium text-gray-700">Participants</label>
+              <label id="meeting-participants-label" className="block text-sm font-medium text-gray-700">
+                Participants
+                {!isEditing && <span className="ml-0.5 text-error-500" aria-hidden="true">*</span>}
+              </label>
               {!isEditing && (
                 <span className="text-xs text-gray-500">
                   {form.participantIds.length} selected
@@ -426,7 +439,15 @@ export const MeetingFormModal = ({
                 entrepreneur or investor participant.
               </p>
             ) : (
-              <div className="max-h-48 space-y-1 overflow-y-auto rounded-lg border border-gray-200 p-2">
+              <div
+                ref={participantsRef}
+                role="group"
+                tabIndex={-1}
+                aria-labelledby="meeting-participants-label"
+                aria-describedby={fieldErrors.participantIds ? 'meeting-participants-error' : undefined}
+                aria-invalid={fieldErrors.participantIds ? 'true' : undefined}
+                className="max-h-48 space-y-1 overflow-y-auto rounded-lg border border-gray-200 p-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+              >
                 {participantOptions.map((user) => (
                   <label
                     key={user.id}
@@ -436,7 +457,7 @@ export const MeetingFormModal = ({
                       type="checkbox"
                       checked={form.participantIds.includes(user.id)}
                       onChange={() => toggleParticipant(user.id)}
-                      className="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
+                      className="form-checkbox"
                     />
                     <span className="text-gray-800">{user.name}</span>
                     <span className="text-xs capitalize text-gray-500">{user.role}</span>
@@ -445,45 +466,41 @@ export const MeetingFormModal = ({
               </div>
             )}
 
-            {fieldErrors.participantIds && (
-              <p className="mt-1 text-sm text-error-500">{fieldErrors.participantIds}</p>
-            )}
-            {optionsError && <p className="mt-1 text-sm text-error-500">{optionsError}</p>}
-          </div>
-
-          <div>
-            <label className="mb-1 block text-sm font-medium text-gray-700">
-              Description <span className="font-normal text-gray-400">(optional)</span>
-            </label>
-            <textarea
-              value={form.description}
-              onChange={(event) => update('description', event.target.value)}
-              rows={2}
-              maxLength={5000}
-              className="block w-full rounded-md border border-gray-300 px-3 py-2 text-sm shadow-sm focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/50"
-              placeholder="Context for the participants."
-            />
-            {fieldErrors.description && (
-              <p className="mt-1 text-sm text-error-500">{fieldErrors.description}</p>
+            <FieldError id="meeting-participants-error">{fieldErrors.participantIds}</FieldError>
+            {optionsError && (
+              <p className="mt-1.5 text-xs text-gray-500">
+                Some participant or deal options could not be loaded: {optionsError}
+              </p>
             )}
           </div>
 
-          <div>
-            <label className="mb-1 block text-sm font-medium text-gray-700">
-              Agenda <span className="font-normal text-gray-400">(optional)</span>
-            </label>
-            <textarea
-              value={form.agenda}
-              onChange={(event) => update('agenda', event.target.value)}
-              rows={2}
-              maxLength={5000}
-              className="block w-full rounded-md border border-gray-300 px-3 py-2 text-sm shadow-sm focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/50"
-              placeholder="Topics to cover."
-            />
-            {fieldErrors.agenda && (
-              <p className="mt-1 text-sm text-error-500">{fieldErrors.agenda}</p>
-            )}
-          </div>
+          <Textarea
+            ref={descriptionRef}
+            label="Description (optional)"
+            value={form.description}
+            onChange={(event) => update('description', event.target.value)}
+            onBlur={validateField('description')}
+            error={fieldErrors.description}
+            rows={2}
+            maxLength={5000}
+            placeholder="Context for the participants."
+            fullWidth
+            disabled={isSaving}
+          />
+
+          <Textarea
+            ref={agendaRef}
+            label="Agenda (optional)"
+            value={form.agenda}
+            onChange={(event) => update('agenda', event.target.value)}
+            onBlur={validateField('agenda')}
+            error={fieldErrors.agenda}
+            rows={2}
+            maxLength={5000}
+            placeholder="Topics to cover."
+            fullWidth
+            disabled={isSaving}
+          />
 
           <div className="flex items-center justify-between border-t border-gray-200 pt-4">
             <p className="text-xs text-gray-500">

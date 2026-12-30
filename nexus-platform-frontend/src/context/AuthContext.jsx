@@ -84,13 +84,13 @@ export const AuthProvider = ({ children }) => {
     }
   }, []);
 
-  const register = useCallback(async (name, email, password, role) => {
+  const register = useCallback(async (name, email, password, role, passwordConfirmation) => {
     try {
       const payload = await authApi.register({
         name,
         email,
         password,
-        password_confirmation: password,
+        password_confirmation: passwordConfirmation ?? '',
         role,
       });
       saveAuthToken(payload.token);
@@ -154,13 +154,13 @@ export const AuthProvider = ({ children }) => {
     }
   }, []);
 
-  const resetPassword = useCallback(async (token, newPassword, email) => {
+  const resetPassword = useCallback(async (token, newPassword, email, passwordConfirmation) => {
     try {
       await authApi.resetPassword({
         token,
         email,
         password: newPassword,
-        password_confirmation: newPassword,
+        password_confirmation: passwordConfirmation ?? '',
       });
       toast.success('Password reset successfully');
     } catch (error) {

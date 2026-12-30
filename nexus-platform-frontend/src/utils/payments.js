@@ -1,3 +1,5 @@
+import { isPositiveMoney, normalizeFieldErrors } from './validation.js';
+
 export const walletCurrencyOptions = [
   { value: 'USD', label: 'USD - US Dollar' },
   { value: 'EUR', label: 'EUR - Euro' },
@@ -97,6 +99,10 @@ export const escrowRoleLabel = (role) => {
 export const paymentErrorMessage = (error) => {
   if (!error) return 'Something went wrong. Please try again.';
 
+  if (error.status === 0) {
+    return 'Unable to reach the server. Please check your connection and try again.';
+  }
+
   if (error.status === 401 || error.status === 419) {
     return 'Your session has expired. Please sign in again.';
   }
@@ -112,15 +118,46 @@ export const paymentErrorMessage = (error) => {
   return error.message || 'Unable to complete the request. Please try again.';
 };
 
-export const paymentFieldErrors = (error) => {
-  const errors = error?.errors || {};
+export const paymentFieldErrors = (error) => normalizeFieldErrors(error);
 
-  return Object.fromEntries(
-    Object.entries(errors).map(([field, messages]) => [
-      field,
-      Array.isArray(messages) ? messages[0] : String(messages),
-    ]),
-  );
+export const validateWalletEntryForm = ({ amount = '', currency = '', note = '' } = {}) => {
+  const errors = {};
+
+  if (!String(amount).trim()) {
+    errors.amount = 'Enter an amount.';
+  } else if (!isPositiveMoney(amount)) {
+    errors.amount =
+      'Enter an amount greater than 0 with up to 2 decimal places.';
+  }
+
+  if (!['USD', 'EUR', 'GBP'].includes(currency)) {
+    errors.currency = 'Select USD, EUR or GBP.';
+  }
+
+  if (String(note).length > 255) {
+    errors.note = 'The note must not exceed 255 characters.';
+  }
+
+  return errors;
+};
+
+export const validateEscrowForm = ({ dealId = '', amount = '', currency = '' } = {}) => {
+  const errors = {};
+
+  if (!String(dealId).trim()) {
+    errors.deal = 'Select an accepted deal to create an escrow.';
+  }
+
+  if (String(amount).trim() && !isPositiveMoney(amount)) {
+    errors.amount =
+      'Enter an amount greater than 0 with up to 2 decimal places.';
+  }
+
+  if (!['USD', 'EUR', 'GBP'].includes(currency)) {
+    errors.currency = 'Select USD, EUR or GBP.';
+  }
+
+  return errors;
 };
 
 export const makeIdempotencyKey = () => {

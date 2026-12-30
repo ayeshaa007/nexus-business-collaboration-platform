@@ -1,18 +1,25 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import {
   MessageCircle, Users, Calendar, Building2, MapPin,
-  UserCircle, FileText, DollarSign, Send, AlertCircle,
+  UserCircle, FileText, DollarSign, Send, AlertCircle, X,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { Avatar } from '../../components/ui/Avatar';
 import { Button } from '../../components/ui/Button';
 import { Card, CardBody, CardHeader } from '../../components/ui/Card';
 import { Badge } from '../../components/ui/Badge';
+import { Textarea } from '../../components/ui/Textarea';
+import { FormAlert } from '../../components/ui/FormAlert';
 import { useAuth } from '../../context/AuthContext';
 import { usersApi } from '../../api/users';
 import { collaborationApi } from '../../api/collaboration';
 import { normalizeUser } from '../../utils/apiModels';
+import {
+  apiErrorMessage,
+  normalizeFieldErrors,
+  validateCollaborationRequestForm,
+} from '../../utils/validation';
 
 export const EntrepreneurProfile = () => {
   const { id } = useParams();
@@ -24,6 +31,11 @@ export const EntrepreneurProfile = () => {
   const [requested, setRequested] = useState(false);
   const [isSending, setIsSending] = useState(false);
   const [existingRequestStatus, setExistingRequestStatus] = useState(null);
+  const [requestModalOpen, setRequestModalOpen] = useState(false);
+  const [requestMessage, setRequestMessage] = useState('');
+  const [requestFieldErrors, setRequestFieldErrors] = useState({});
+  const [requestFormError, setRequestFormError] = useState('');
+  const requestMessageRef = useRef(null);
 
   useEffect(() => {
     let isActive = true;
@@ -113,23 +125,69 @@ export const EntrepreneurProfile = () => {
   const hasRequestedCollaboration =
     requested || existingRequestStatus === 'pending' || existingRequestStatus === 'accepted';
 
-  const handleSendRequest = async () => {
+  const openRequestModal = () => {
     if (!isInvestor || !currentUser || !id || isSending || hasRequestedCollaboration) return;
+
+    setRequestMessage(
+      `I'm interested in learning more about ${entrepreneur.startupName || 'your startup'} and would like to explore potential investment opportunities.`,
+    );
+    setRequestFieldErrors({});
+    setRequestFormError('');
+    setRequestModalOpen(true);
+  };
+
+  const closeRequestModal = () => {
+    if (isSending) return;
+    setRequestModalOpen(false);
+    setRequestFieldErrors({});
+    setRequestFormError('');
+  };
+
+  const handleRequestMessageBlur = () => {
+    const message = validateCollaborationRequestForm({ message: requestMessage }).message || '';
+    setRequestFieldErrors((previous) => ({ ...previous, message: message || undefined }));
+  };
+
+  const handleSendRequest = async (event) => {
+    event.preventDefault();
+    if (!isInvestor || !currentUser || !id || isSending || hasRequestedCollaboration) return;
+
+    setRequestFormError('');
+    const validationErrors = validateCollaborationRequestForm({ message: requestMessage });
+    setRequestFieldErrors(validationErrors);
+
+    if (Object.keys(validationErrors).length > 0) {
+      requestMessageRef.current?.focus();
+      return;
+    }
 
     setIsSending(true);
 
     try {
       await collaborationApi.create({
         recipientId: id,
-        message: `I'm interested in learning more about ${entrepreneur.startupName || 'your startup'} and would like to explore potential investment opportunities.`,
+        message: requestMessage.trim() || undefined,
       });
       setRequested(true);
+      setRequestModalOpen(false);
       toast.success('Collaboration request sent.');
     } catch (requestError) {
-      if (requestError.status === 422) {
-        setRequested(true);
+      const serverErrors = normalizeFieldErrors(requestError);
+      const nextFieldErrors = {};
+
+      if (serverErrors.message) {
+        nextFieldErrors.message = serverErrors.message;
       }
-      toast.error(requestError.message || 'Unable to send the collaboration request.');
+
+      setRequestFieldErrors(nextFieldErrors);
+      const recipientError =
+        serverErrors.recipientId || serverErrors.recipient || serverErrors.recipient_id;
+      setRequestFormError(
+        recipientError ||
+          (Object.keys(nextFieldErrors).length === 0
+            ? apiErrorMessage(requestError, 'Unable to send the collaboration request.')
+            : ''),
+      );
     } finally {
       setIsSending(false);
     }
@@ -190,9 +248,9 @@ export const EntrepreneurProfile = () => {
                   <Button
                     leftIcon={<Send size={18} />}
                     disabled={hasRequestedCollaboration || isSending}
-                    onClick={handleSendRequest}
+                    onClick={openRequestModal}
                   >
-                    {hasRequestedCollaboration ? 'Request Sent' : isSending ? 'Sending…' : 'Request Collaboration'}
+                    {hasRequestedCollaboration ? 'Request Sent' : 'Request Collaboration'}
                   </Button>
                 )}
               </>
@@ -386,9 +444,9 @@ export const EntrepreneurProfile = () => {
                   <Button
                     className="mt-3 w-full"
                     disabled={hasRequestedCollaboration || isSending}
-                    onClick={handleSendRequest}
+                    onClick={openRequestModal}
                   >
-                    {hasRequestedCollaboration ? 'Request Sent' : isSending ? 'Sending…' : 'Request Collaboration'}
+                    {hasRequestedCollaboration ? 'Request Sent' : 'Request Collaboration'}
                   </Button>
                 </div>
               )}
@@ -396,6 +454,63 @@ export const EntrepreneurProfile = () => {
           </Card>
         </div>
       </div>
+
+      {requestModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-lg rounded-2xl bg-white shadow-2xl">
+            <div className="flex items-start justify-between border-b border-gray-200 px-5 py-4">
+              <div>
+                <h3 className="text-lg font-semibold text-gray-900">Request collaboration</h3>
+                <p className="text-xs text-gray-500">
+                  Send a collaboration request to {entrepreneur.name}.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={closeRequestModal}
+                className="rounded-full p-1 hover:bg-gray-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+                aria-label="Close collaboration request"
+              >
+                <X size={20} aria-hidden="true" />
+              </button>
+            </div>
+            <form onSubmit={handleSendRequest} className="space-y-4 p-5" noValidate>
+              {requestFormError && <FormAlert>{requestFormError}</FormAlert>}
+              <Textarea
+                ref={requestMessageRef}
+                label="Message (optional)"
+                value={requestMessage}
+                onChange={(event) => {
+                  setRequestMessage(event.target.value);
+                  setRequestFieldErrors((previous) => ({ ...previous, message: undefined }));
+                  setRequestFormError('');
+                }}
+                onBlur={handleRequestMessageBlur}
+                error={requestFieldErrors.message}
+                helperText={`${requestMessage.length}/2000 characters`}
+                rows={4}
+                maxLength={2000}
+                placeholder="Introduce yourself and explain why you'd like to connect."
+                fullWidth
+                disabled={isSending}
+              />
+              <div className="flex justify-end gap-2 border-t border-gray-200 pt-4">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={closeRequestModal}
+                  disabled={isSending}
+                >
+                  Cancel
+                </Button>
+                <Button type="submit" isLoading={isSending} leftIcon={<Send size={16} />}>
+                  Send request
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

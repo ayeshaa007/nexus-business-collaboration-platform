@@ -1,7 +1,10 @@
-import React, { useEffect, useState } from 'react';
-import { AlertCircle, Loader2, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Loader2, X } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
+import { Select } from '../ui/Select';
+import { Textarea } from '../ui/Textarea';
+import { FormAlert } from '../ui/FormAlert';
 import { usersApi } from '../../api/users';
 import { dealsApi } from '../../api/deals';
 import { normalizeDeal, normalizeUser } from '../../utils/apiModels';
@@ -10,6 +13,7 @@ import {
   dealErrorMessage,
   dealFieldErrors,
   dealRoleLabel,
+  validateDealForm,
 } from '../../utils/deals';
 
 const emptyForm = {
@@ -31,6 +35,12 @@ export const CreateDealModal = ({ isOpen, userRole, onClose, onCreated }) => {
   const [fieldErrors, setFieldErrors] = useState({});
   const [submitError, setSubmitError] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+
+  const counterpartRef = useRef(null);
+  const titleRef = useRef(null);
+  const amountRef = useRef(null);
+  const descriptionRef = useRef(null);
+  const dateRef = useRef(null);
 
   const counterpartRole = userRole === 'investor' ? 'entrepreneur' : 'investor';
 
@@ -72,13 +82,36 @@ export const CreateDealModal = ({ isOpen, userRole, onClose, onCreated }) => {
   const update = (key, value) => {
     setForm((previous) => ({ ...previous, [key]: value }));
     setFieldErrors((previous) => ({ ...previous, [key]: undefined }));
+    setSubmitError('');
+  };
+
+  const handleBlur = (field) => () => {
+    const message =
+      validateDealForm(form, { requireCounterpart: true })[field] || '';
+    setFieldErrors((previous) => ({ ...previous, [field]: message || undefined }));
   };
 
   const submit = async (event) => {
     event.preventDefault();
-    setIsSaving(true);
     setSubmitError('');
-    setFieldErrors({});
+
+    const validationErrors = validateDealForm(form, { requireCounterpart: true });
+    setFieldErrors(validationErrors);
+
+    if (Object.keys(validationErrors).length > 0) {
+      const focusOrder = [
+        ['counterpartId', counterpartRef],
+        ['title', titleRef],
+        ['proposedAmount', amountRef],
+        ['expectedCloseDate', dateRef],
+        ['description', descriptionRef],
+      ];
+      const firstInvalid = focusOrder.find(([field]) => validationErrors[field]);
+      firstInvalid?.[1].current?.focus();
+      return;
+    }
+
+    setIsSaving(true);
 
     try {
       const response = await dealsApi.create({
@@ -94,12 +127,18 @@ export const CreateDealModal = ({ isOpen, userRole, onClose, onCreated }) => {
       setForm(emptyForm);
       onCreated?.(created);
     } catch (error) {
-      setFieldErrors(dealFieldErrors(error));
-      setSubmitError(dealErrorMessage(error));
+      const nextFieldErrors = dealFieldErrors(error);
+      setFieldErrors(nextFieldErrors);
+      if (Object.keys(nextFieldErrors).length === 0) {
+        setSubmitError(dealErrorMessage(error));
+      }
     } finally {
       setIsSaving(false);
     }
   };
+
+  const today = new Date().toISOString().slice(0, 10);
+  const counterpartLabel = dealRoleLabel(counterpartRole);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
@@ -108,135 +147,124 @@ export const CreateDealModal = ({ isOpen, userRole, onClose, onCreated }) => {
           <div>
             <h3 className="text-lg font-semibold text-gray-900">New deal</h3>
             <p className="text-xs text-gray-500">
-              Propose a deal with {withArticle(dealRoleLabel(counterpartRole))}.
+              Propose a deal with {withArticle(counterpartLabel)}.
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-full p-1 hover:bg-gray-100"
+            className="rounded-full p-1 hover:bg-gray-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
             aria-label="Close"
           >
-            <X size={20} />
+            <X size={20} aria-hidden="true" />
           </button>
         </div>
 
-        <form onSubmit={submit} className="space-y-4 px-5 py-4">
-          {submitError && (
-            <div className="flex items-start gap-2 rounded-lg border border-error-500/40 bg-error-50 p-3 text-sm text-error-700">
-              <AlertCircle size={16} className="mt-0.5 flex-shrink-0" />
-              <span>{submitError}</span>
-            </div>
-          )}
+        <form onSubmit={submit} className="space-y-4 px-5 py-4" noValidate>
+          {submitError && <FormAlert>{submitError}</FormAlert>}
 
-          <div>
-            <label className="mb-1 block text-sm font-medium text-gray-700">
-              {dealRoleLabel(counterpartRole)}
-            </label>
-            <select
-              value={form.counterpartId}
-              onChange={(event) => update('counterpartId', event.target.value)}
-              disabled={isLoadingCounterparts}
-              className="block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/50 disabled:bg-gray-50"
-              required
-            >
-              <option value="">
-                {isLoadingCounterparts ? 'Loading participants...' : 'Select a participant'}
+          <Select
+            ref={counterpartRef}
+            label={counterpartLabel}
+            value={form.counterpartId}
+            onChange={(event) => update('counterpartId', event.target.value)}
+            onBlur={handleBlur('counterpartId')}
+            disabled={isLoadingCounterparts}
+            error={fieldErrors.counterpartId || counterpartsError || undefined}
+            helperText={
+              !isLoadingCounterparts &&
+              !counterpartsError &&
+              counterparts.length === 0
+                ? `No eligible ${counterpartLabel.toLowerCase()} accounts are available.`
+                : undefined
+            }
+            required
+            fullWidth
+          >
+            <option value="">
+              {isLoadingCounterparts ? 'Loading participants...' : 'Select a participant'}
+            </option>
+            {counterparts.map((user) => (
+              <option key={user.id} value={user.id}>
+                {user.name}
+                {user.profile?.startupName ? ` - ${user.profile.startupName}` : ''}
               </option>
-              {counterparts.map((user) => (
-                <option key={user.id} value={user.id}>
-                  {user.name}
-                  {user.profile?.startupName ? ` - ${user.profile.startupName}` : ''}
-                </option>
-              ))}
-            </select>
-            {fieldErrors.counterpartId && (
-              <p className="mt-1 text-sm text-error-500">{fieldErrors.counterpartId}</p>
-            )}
-            {counterpartsError && (
-              <p className="mt-1 text-sm text-error-500">{counterpartsError}</p>
-            )}
-            {!isLoadingCounterparts && !counterpartsError && counterparts.length === 0 && (
-              <p className="mt-1 text-sm text-gray-500">
-                No eligible {dealRoleLabel(counterpartRole).toLowerCase()} accounts are available.
-              </p>
-            )}
-          </div>
+            ))}
+          </Select>
 
           <Input
+            ref={titleRef}
             label="Deal title"
             value={form.title}
             onChange={(event) => update('title', event.target.value)}
+            onBlur={handleBlur('title')}
             error={fieldErrors.title}
             placeholder="e.g. Series A growth round"
             maxLength={150}
             fullWidth
             required
+            disabled={isSaving}
           />
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div className="sm:col-span-2">
               <Input
+                ref={amountRef}
                 label="Proposed amount"
                 value={form.proposedAmount}
                 onChange={(event) => update('proposedAmount', event.target.value)}
+                onBlur={handleBlur('proposedAmount')}
                 error={fieldErrors.proposedAmount}
                 placeholder="1500000.00"
                 inputMode="decimal"
                 fullWidth
                 required
+                disabled={isSaving}
               />
             </div>
-            <div>
-              <label className="mb-1 block text-sm font-medium text-gray-700">Currency</label>
-              <select
-                value={form.currency}
-                onChange={(event) => update('currency', event.target.value)}
-                className="block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/50"
-              >
-                {dealCurrencyOptions.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.value}
-                  </option>
-                ))}
-              </select>
-              {fieldErrors.currency && (
-                <p className="mt-1 text-sm text-error-500">{fieldErrors.currency}</p>
-              )}
-            </div>
+            <Select
+              label="Currency"
+              value={form.currency}
+              onChange={(event) => update('currency', event.target.value)}
+              onBlur={handleBlur('currency')}
+              error={fieldErrors.currency}
+              fullWidth
+              disabled={isSaving}
+            >
+              {dealCurrencyOptions.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.value}
+                </option>
+              ))}
+            </Select>
           </div>
 
-          <div>
-            <label className="mb-1 block text-sm font-medium text-gray-700">
-              Expected close date
-            </label>
-            <input
-              type="date"
-              value={form.expectedCloseDate}
-              onChange={(event) => update('expectedCloseDate', event.target.value)}
-              className="block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/50"
-            />
-            {fieldErrors.expectedCloseDate && (
-              <p className="mt-1 text-sm text-error-500">{fieldErrors.expectedCloseDate}</p>
-            )}
-          </div>
+          <Input
+            ref={dateRef}
+            label="Expected close date"
+            type="date"
+            value={form.expectedCloseDate}
+            onChange={(event) => update('expectedCloseDate', event.target.value)}
+            onBlur={handleBlur('expectedCloseDate')}
+            error={fieldErrors.expectedCloseDate}
+            min={today}
+            fullWidth
+            disabled={isSaving}
+          />
 
-          <div>
-            <label className="mb-1 block text-sm font-medium text-gray-700">
-              Description <span className="font-normal text-gray-400">(optional)</span>
-            </label>
-            <textarea
-              value={form.description}
-              onChange={(event) => update('description', event.target.value)}
-              rows={3}
-              maxLength={5000}
-              className="block w-full rounded-md border border-gray-300 px-3 py-2 text-sm shadow-sm focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/50"
-              placeholder="Summarize the proposal and key terms."
-            />
-            {fieldErrors.description && (
-              <p className="mt-1 text-sm text-error-500">{fieldErrors.description}</p>
-            )}
-          </div>
+          <Textarea
+            ref={descriptionRef}
+            label="Description (optional)"
+            value={form.description}
+            onChange={(event) => update('description', event.target.value)}
+            onBlur={handleBlur('description')}
+            error={fieldErrors.description}
+            rows={3}
+            maxLength={5000}
+            placeholder="Summarize the proposal and key terms."
+            fullWidth
+            disabled={isSaving}
+          />
 
           <div className="flex items-center justify-end gap-2 border-t border-gray-200 pt-4">
             <Button type="button" variant="outline" onClick={onClose} disabled={isSaving}>

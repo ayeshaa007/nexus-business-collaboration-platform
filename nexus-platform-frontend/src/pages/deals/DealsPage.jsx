@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { Card, CardBody } from '../../components/ui/Card';
 import { Input } from '../../components/ui/Input';
+import { Select } from '../../components/ui/Select';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { DealCard } from '../../components/deals/DealCard';
@@ -304,37 +305,38 @@ export const DealsPage = () => {
           </div>
 
           <div className="flex flex-1 flex-col gap-3 sm:flex-row sm:items-center">
-            <label className="flex items-center gap-2 text-sm text-gray-600">
-              <Filter size={16} className="flex-shrink-0 text-gray-500" />
-              <select
+            <div className="flex items-center gap-2">
+              <Filter size={16} className="flex-shrink-0 text-gray-500" aria-hidden="true" />
+              <Select
+                aria-label="Filter deals by role"
                 value={filters.role}
                 onChange={(event) => updateFilter('role', event.target.value)}
-                className="rounded-md border border-gray-300 bg-white px-2 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/50"
+                className="w-40"
               >
                 <option value="all">All deals</option>
                 <option value="entrepreneur">As entrepreneur</option>
                 <option value="investor">As investor</option>
-              </select>
-            </label>
+              </Select>
+            </div>
 
-            <label className="flex items-center gap-2 text-sm text-gray-600">
-              <Clock size={16} className="flex-shrink-0 text-gray-500" />
-              <input
+            <div className="flex flex-wrap items-center gap-2 text-sm text-gray-600">
+              <Clock size={16} className="flex-shrink-0 text-gray-500" aria-hidden="true" />
+              <Input
                 type="date"
                 value={filters.from}
                 onChange={(event) => updateFilter('from', event.target.value)}
                 aria-label="Created from"
-                className="rounded-md border border-gray-300 px-2 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/50"
+                className="w-40"
               />
               <span className="text-gray-400">to</span>
-              <input
+              <Input
                 type="date"
                 value={filters.to}
                 onChange={(event) => updateFilter('to', event.target.value)}
                 aria-label="Created to"
-                className="rounded-md border border-gray-300 px-2 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/50"
+                className="w-40"
               />
-            </label>
+            </div>
 
             {hasActiveFilters && (
               <Button variant="ghost" size="sm" onClick={clearFilters}>

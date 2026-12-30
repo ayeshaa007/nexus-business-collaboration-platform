@@ -1,4 +1,5 @@
-import React, { forwardRef } from 'react';
+import React, { forwardRef, useId, useState } from 'react';
+import { Eye, EyeOff } from 'lucide-react';
 
 export const Input = forwardRef(
   (
@@ -10,43 +11,97 @@ export const Input = forwardRef(
       endAdornment,
       fullWidth = false,
       className = '',
+      id,
+      type = 'text',
+      required,
+      disabled,
+      'aria-describedby': ariaDescribedBy,
+      'aria-invalid': ariaInvalid,
       ...props
     },
     ref
   ) => {
-    const widthClass = fullWidth ? 'w-full' : '';
-    const errorClass = error
-      ? 'border-error-500 focus:border-error-500 focus:ring-error-500'
-      : 'border-gray-300 focus:border-primary-500 focus:ring-primary-500';
+    const generatedId = useId();
+    const inputId = id || generatedId;
+    const errorId = `${inputId}-error`;
+    const helperId = `${inputId}-helper`;
+    const [showPassword, setShowPassword] = useState(false);
 
-    const inputBaseClass = `block rounded-md shadow-sm focus:ring-2 focus:ring-opacity-50 sm:text-sm disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-500 ${errorClass}`;
-    const adornmentClass = startAdornment ? 'pl-10' : '';
+    const isPassword = type === 'password';
+    const inputType = isPassword && showPassword ? 'text' : type;
+    const widthClass = fullWidth ? 'w-full' : '';
+    const hasRightSide = Boolean(endAdornment) || isPassword;
+    const startPadding = startAdornment ? 'pl-11' : '';
+    const endPadding = hasRightSide ? (endAdornment && isPassword ? 'pr-20' : 'pr-11') : '';
+    const describedBy =
+      [ariaDescribedBy, error ? errorId : null, helperText && !error ? helperId : null]
+        .filter(Boolean)
+        .join(' ') || undefined;
 
     return (
       <div className={`${widthClass} ${className}`}>
         {label && (
-          <label className="block text-sm font-medium text-gray-700 mb-1">{label}</label>
+          <label htmlFor={inputId} className="form-label">
+            {label}
+            {required && (
+              <span className="ml-0.5 text-error-500" aria-hidden="true">
+                *
+              </span>
+            )}
+          </label>
         )}
         <div className="relative">
           {startAdornment && (
-            <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-500">
+            <div
+              className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-gray-400"
+              aria-hidden="true"
+            >
               {startAdornment}
             </div>
           )}
           <input
             ref={ref}
-            className={`${inputBaseClass} ${adornmentClass} ${widthClass}`}
+            id={inputId}
+            type={inputType}
+            required={required}
+            disabled={disabled}
+            className={`form-control ${error ? 'form-control-error' : ''} ${startPadding} ${endPadding}`}
+            aria-invalid={error ? 'true' : ariaInvalid}
+            aria-describedby={describedBy}
             {...props}
           />
-          {endAdornment && (
-            <div className="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none text-gray-500">
-              {endAdornment}
+          {hasRightSide && (
+            <div className="absolute inset-y-0 right-0 flex items-center gap-1 pr-2.5">
+              {endAdornment && (
+                <span className="flex items-center text-gray-400">{endAdornment}</span>
+              )}
+              {isPassword && (
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((previous) => !previous)}
+                  disabled={disabled}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  aria-pressed={showPassword}
+                  className="rounded-md p-1.5 text-gray-400 transition-colors hover:text-gray-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {showPassword ? (
+                    <EyeOff size={17} aria-hidden="true" />
+                  ) : (
+                    <Eye size={17} aria-hidden="true" />
+                  )}
+                </button>
+              )}
             </div>
           )}
         </div>
-        {(error || helperText) && (
-          <p className={`mt-1 text-sm ${error ? 'text-error-500' : 'text-gray-500'}`}>
-            {error || helperText}
+        {error && (
+          <p id={errorId} className="form-error">
+            {error}
+          </p>
+        )}
+        {helperText && !error && (
+          <p id={helperId} className="form-helper">
+            {helperText}
           </p>
         )}
       </div>

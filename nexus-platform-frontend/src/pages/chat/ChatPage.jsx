@@ -10,6 +10,11 @@ import { useAuth } from '../../context/AuthContext';
 import { useConversations } from '../../hooks/useConversations';
 import { conversationsApi } from '../../api/conversations';
 import { normalizeConversation, normalizeMessage } from '../../utils/apiModels';
+import {
+  apiErrorMessage,
+  normalizeFieldErrors,
+  validateMessageForm,
+} from '../../utils/validation';
 
 const MESSAGE_POLL_INTERVAL_MS = 8000;
 const MESSAGE_PAGE_SIZE = 50;
@@ -19,7 +24,7 @@ const describeError = (error) => {
 
   const fieldErrors = error.errors ? Object.values(error.errors).flat() : [];
 
-  return fieldErrors[0] || error.message || 'Something went wrong.';
+  return fieldErrors[0] || apiErrorMessage(error, 'Something went wrong.');
 };
 
 // ULIDs sort lexicographically in creation order, so this keeps the thread stable.
@@ -55,6 +60,7 @@ export const ChatPage = () => {
   const [newMessage, setNewMessage] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [sendError, setSendError] = useState(null);
+  const [sendFieldError, setSendFieldError] = useState('');
   const [reloadToken, setReloadToken] = useState(0);
 
   const messagesEndRef = useRef(null);
@@ -76,6 +82,7 @@ export const ChatPage = () => {
     setIsLoadingConversation(true);
     setConversationError(null);
     setSendError(null);
+    setSendFieldError('');
     setConversation(null);
     setMessages([]);
     lastMarkedMessageIdRef.current = null;
@@ -191,12 +198,16 @@ export const ChatPage = () => {
   const handleSendMessage = async (event) => {
     event.preventDefault();
 
-    const body = newMessage.trim();
+    if (!conversation?.id || isSending) return;
 
-    if (!body || !conversation?.id || isSending) return;
-
-    setIsSending(true);
+    const validationErrors = validateMessageForm({ body: newMessage });
+    setSendFieldError(validationErrors.body || '');
     setSendError(null);
+
+    if (validationErrors.body) return;
+
+    const body = newMessage.trim();
+    setIsSending(true);
 
     try {
       const sent = normalizeMessage(await conversationsApi.sendMessage(conversation.id, body));
@@ -205,9 +216,15 @@ export const ChatPage = () => {
         previous.some((message) => message.id === sent.id) ? previous : [...previous, sent],
       );
       setNewMessage('');
+      setSendFieldError('');
       refreshConversations({ silent: true });
     } catch (error) {
-      setSendError(error);
+      const fieldErrors = normalizeFieldErrors(error);
+      if (fieldErrors.body) {
+        setSendFieldError(fieldErrors.body);
+      } else {
+        setSendError(apiErrorMessage(error, 'Unable to send your message. Please try again.'));
+      }
     } finally {
       setIsSending(false);
     }
@@ -333,17 +350,38 @@ export const ChatPage = () => {
         {/* Message input */}
         <div className="border-t border-gray-200 p-4">
           {sendError && (
-            <p className="text-sm text-error-500 mb-2">{describeError(sendError)}</p>
+            <p role="alert" className="text-sm text-error-600 mb-2">
+              {sendError}
+            </p>
           )}
-          <form onSubmit={handleSendMessage} className="flex space-x-2 items-center">
-            <Button type="button" variant="ghost" size="sm" className="rounded-full p-2" aria-label="Add emoji">
+          <form onSubmit={handleSendMessage} className="flex space-x-2 items-start" noValidate>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="rounded-full p-2 mt-0.5"
+              aria-label="Add emoji"
+            >
               <Smile size={20} />
             </Button>
             <Input
               type="text"
+              aria-label="Message"
               placeholder="Type a message..."
               value={newMessage}
-              onChange={(event) => setNewMessage(event.target.value)}
+              onChange={(event) => {
+                setNewMessage(event.target.value);
+                setSendFieldError('');
+                setSendError(null);
+              }}
+              onBlur={() => {
+                if (newMessage.trim()) {
+                  const message = validateMessageForm({ body: newMessage }).body || '';
+                  setSendFieldError(message);
+                }
+              }}
+              error={sendFieldError}
+              maxLength={5000}
               disabled={isSending}
               fullWidth
               className="flex-1"
@@ -351,9 +389,9 @@ export const ChatPage = () => {
             <Button
               type="submit"
               size="sm"
-              disabled={!newMessage.trim() || isSending}
+              disabled={isSending}
               isLoading={isSending}
-              className="rounded-full p-2 w-10 h-10 flex items-center justify-center"
+              className="rounded-full p-2 w-10 h-10 flex items-center justify-center mt-0.5"
               aria-label="Send message"
             >
               <Send size={18} />

@@ -21,6 +21,8 @@ import { Avatar } from '../ui/Avatar';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
+import { Select } from '../ui/Select';
+import { Textarea } from '../ui/Textarea';
 import { Link } from 'react-router-dom';
 import { dealsApi } from '../../api/deals';
 import { documentsApi } from '../../api/documents';
@@ -41,6 +43,7 @@ import {
   dealRoleLabel,
   dealStatusLabel,
   dealStatusVariant,
+  validateDealForm,
   formatDealDate,
   formatDealDateTime,
   formatDealMoney,
@@ -296,13 +299,40 @@ export const DealDetailsModal = ({ isOpen, dealId, onClose, onChanged }) => {
     setActionError('');
   };
 
+  const updateEditField = (key, value) => {
+    setForm((previous) => ({ ...previous, [key]: value }));
+    setFieldErrors((previous) => ({ ...previous, [key]: undefined }));
+    setActionError('');
+    setSuccess('');
+  };
+
+  const validateEditField = (field) => () => {
+    const message =
+      validateDealForm(form, { requireFutureCloseDate: false })[field] || '';
+    setFieldErrors((previous) => ({ ...previous, [field]: message || undefined }));
+  };
+
   const saveDetails = async (event) => {
     event.preventDefault();
     if (!deal) return;
 
-    setIsSaving(true);
-    setFieldErrors({});
+    const validationErrors = validateDealForm(form, {
+      requireFutureCloseDate: false,
+    });
+
+    if (financialTermsLocked) {
+      delete validationErrors.proposedAmount;
+      delete validationErrors.currency;
+    }
+
+    setFieldErrors(validationErrors);
     setActionError('');
+
+    if (Object.keys(validationErrors).length > 0) {
+      return;
+    }
+
+    setIsSaving(true);
 
     try {
       const payload = {
@@ -324,8 +354,11 @@ export const DealDetailsModal = ({ isOpen, dealId, onClose, onChanged }) => {
       setActivityPage(1);
       onChanged?.();
     } catch (saveError) {
-      setFieldErrors(dealFieldErrors(saveError));
-      setActionError(dealErrorMessage(saveError));
+      const nextFieldErrors = dealFieldErrors(saveError);
+      setFieldErrors(nextFieldErrors);
+      if (Object.keys(nextFieldErrors).length === 0) {
+        setActionError(dealErrorMessage(saveError));
+      }
     } finally {
       setIsSaving(false);
     }
@@ -376,7 +409,12 @@ export const DealDetailsModal = ({ isOpen, dealId, onClose, onChanged }) => {
       await loadDeal();
       onChanged?.();
     } catch (linkRequestError) {
-      setActionError(dealErrorMessage(linkRequestError));
+      const linkFieldErrors = dealFieldErrors(linkRequestError);
+      if (linkFieldErrors.documentId) {
+        setLinkError(linkFieldErrors.documentId);
+      } else {
+        setActionError(dealErrorMessage(linkRequestError));
+      }
     } finally {
       setBusyAction('');
     }
@@ -631,7 +669,11 @@ export const DealDetailsModal = ({ isOpen, dealId, onClose, onChanged }) => {
                       )}
 
                       {editing && (
-                        <form onSubmit={saveDetails} className="mt-4 space-y-3 border-t border-gray-200 pt-4">
+                        <form
+                          onSubmit={saveDetails}
+                          className="mt-4 space-y-3 border-t border-gray-200 pt-4"
+                          noValidate
+                        >
                           {financialTermsLocked && (
                             <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
                               <Lock size={14} className="mt-0.5 flex-shrink-0" />
@@ -645,12 +687,13 @@ export const DealDetailsModal = ({ isOpen, dealId, onClose, onChanged }) => {
                           <Input
                             label="Title"
                             value={form.title}
-                            onChange={(event) =>
-                              setForm((previous) => ({ ...previous, title: event.target.value }))
-                            }
+                            onChange={(event) => updateEditField('title', event.target.value)}
+                            onBlur={validateEditField('title')}
                             error={fieldErrors.title}
+                            maxLength={150}
                             fullWidth
                             required
+                            disabled={isSaving}
                           />
 
                           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -663,11 +706,9 @@ export const DealDetailsModal = ({ isOpen, dealId, onClose, onChanged }) => {
                                 }
                                 value={form.proposedAmount}
                                 onChange={(event) =>
-                                  setForm((previous) => ({
-                                    ...previous,
-                                    proposedAmount: event.target.value,
-                                  }))
+                                  updateEditField('proposedAmount', event.target.value)
                                 }
+                                onBlur={validateEditField('proposedAmount')}
                                 error={fieldErrors.proposedAmount}
                                 helperText={
                                   financialTermsLocked
@@ -675,90 +716,65 @@ export const DealDetailsModal = ({ isOpen, dealId, onClose, onChanged }) => {
                                     : undefined
                                 }
                                 inputMode="decimal"
-                                disabled={financialTermsLocked}
+                                disabled={financialTermsLocked || isSaving}
                                 fullWidth
                                 required
                               />
                             </div>
-                            <div>
-                              <label className="mb-1 block text-sm font-medium text-gray-700">
-                                Currency{financialTermsLocked ? ' (locked)' : ''}
-                              </label>
-                              <select
-                                value={form.currency}
-                                onChange={(event) =>
-                                  setForm((previous) => ({
-                                    ...previous,
-                                    currency: event.target.value,
-                                  }))
-                                }
-                                disabled={financialTermsLocked}
-                                className="block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/50 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-500"
-                              >
-                                {dealCurrencyOptions.map((option) => (
-                                  <option key={option.value} value={option.value}>
-                                    {option.value}
-                                  </option>
-                                ))}
-                              </select>
-                              {fieldErrors.currency && (
-                                <p className="mt-1 text-sm text-error-500">
-                                  {fieldErrors.currency}
-                                </p>
-                              )}
-                            </div>
+                            <Select
+                              label={`Currency${financialTermsLocked ? ' (locked)' : ''}`}
+                              value={form.currency}
+                              onChange={(event) => updateEditField('currency', event.target.value)}
+                              onBlur={validateEditField('currency')}
+                              error={fieldErrors.currency}
+                              disabled={financialTermsLocked || isSaving}
+                              fullWidth
+                            >
+                              {dealCurrencyOptions.map((option) => (
+                                <option key={option.value} value={option.value}>
+                                  {option.value}
+                                </option>
+                              ))}
+                            </Select>
                           </div>
 
-                          <div>
-                            <label className="mb-1 block text-sm font-medium text-gray-700">
-                              Expected close date
-                            </label>
-                            <input
-                              type="date"
-                              value={form.expectedCloseDate}
-                              onChange={(event) =>
-                                setForm((previous) => ({
-                                  ...previous,
-                                  expectedCloseDate: event.target.value,
-                                }))
-                              }
-                              className="block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/50"
-                            />
-                            {fieldErrors.expectedCloseDate && (
-                              <p className="mt-1 text-sm text-error-500">
-                                {fieldErrors.expectedCloseDate}
-                              </p>
-                            )}
-                          </div>
+                          <Input
+                            label="Expected close date"
+                            type="date"
+                            value={form.expectedCloseDate}
+                            onChange={(event) =>
+                              updateEditField('expectedCloseDate', event.target.value)
+                            }
+                            onBlur={validateEditField('expectedCloseDate')}
+                            error={fieldErrors.expectedCloseDate}
+                            fullWidth
+                            disabled={isSaving}
+                          />
 
-                          <div>
-                            <label className="mb-1 block text-sm font-medium text-gray-700">
-                              Description
-                            </label>
-                            <textarea
-                              value={form.description}
-                              onChange={(event) =>
-                                setForm((previous) => ({
-                                  ...previous,
-                                  description: event.target.value,
-                                }))
-                              }
-                              rows={3}
-                              className="block w-full rounded-md border border-gray-300 px-3 py-2 text-sm shadow-sm focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/50"
-                            />
-                            {fieldErrors.description && (
-                              <p className="mt-1 text-sm text-error-500">
-                                {fieldErrors.description}
-                              </p>
-                            )}
-                          </div>
+                          <Textarea
+                            label="Description"
+                            value={form.description}
+                            onChange={(event) =>
+                              updateEditField('description', event.target.value)
+                            }
+                            onBlur={validateEditField('description')}
+                            error={fieldErrors.description}
+                            rows={3}
+                            maxLength={5000}
+                            fullWidth
+                            disabled={isSaving}
+                          />
 
                           <div className="flex items-center justify-end gap-2">
                             <Button
                               type="button"
                               variant="outline"
                               size="sm"
-                              onClick={() => setEditing(false)}
+                              onClick={() => {
+                                setEditing(false);
+                                setFieldErrors({});
+                                setActionError('');
+                              }}
                               disabled={isSaving}
                             >
                               Cancel

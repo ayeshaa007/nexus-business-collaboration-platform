@@ -1,3 +1,79 @@
+import { normalizeFieldErrors } from './validation.js';
+
+export const MAX_DOCUMENT_SIZE_BYTES = 10 * 1024 * 1024;
+
+export const DOCUMENT_EXTENSIONS = [
+  'pdf',
+  'doc',
+  'docx',
+  'xls',
+  'xlsx',
+  'ppt',
+  'pptx',
+  'txt',
+  'csv',
+  'png',
+  'jpg',
+  'jpeg',
+];
+
+export const validateDocumentFile = (file) => {
+  if (!file) return 'Select a file to upload.';
+
+  const extension = String(file.name || '').split('.').pop().toLowerCase();
+  if (!DOCUMENT_EXTENSIONS.includes(extension)) {
+    return 'Choose a PDF, DOC/DOCX, XLS/XLSX, PPT/PPTX, TXT, CSV, PNG or JPG file.';
+  }
+
+  if (Number(file.size) > MAX_DOCUMENT_SIZE_BYTES) {
+    return 'The file must not be larger than 10 MB.';
+  }
+
+  return '';
+};
+
+export const validateDocumentUploadForm = ({ file = null, category = '', description = '' } = {}) => {
+  const errors = {};
+
+  const fileError = validateDocumentFile(file);
+  if (fileError) errors.file = fileError;
+
+  if (!documentCategories.some((item) => item.value === category)) {
+    errors.category = 'Select a document category.';
+  }
+
+  if (String(description).length > 1000) {
+    errors.description = 'The description must not exceed 1000 characters.';
+  }
+
+  return errors;
+};
+
+export const validateShareForm = ({ recipientId = '', permission = '', expiresAt = '' } = {}) => {
+  const errors = {};
+
+  if (!String(recipientId).trim()) {
+    errors.recipientId = 'Select a recipient to share this document with.';
+  }
+
+  if (!['view', 'download'].includes(permission)) {
+    errors.permission = 'Select a sharing permission.';
+  }
+
+  if (expiresAt) {
+    const date = new Date(expiresAt);
+    if (Number.isNaN(date.getTime())) {
+      errors.expiresAt = 'Enter a valid expiration date.';
+    } else if (date.getTime() <= Date.now()) {
+      errors.expiresAt = 'The expiration date must be in the future.';
+    }
+  }
+
+  return errors;
+};
+
+export const documentFieldErrors = (error) => normalizeFieldErrors(error);
+
 export const documentCategories = [
   { value: 'pitch_deck', label: 'Pitch Deck' },
   { value: 'financial', label: 'Financial' },
@@ -91,6 +167,10 @@ export const activityLabels = {
 
 export const documentErrorMessage = (error) => {
   if (!error) return 'Something went wrong. Please try again.';
+
+  if (error.status === 0) {
+    return 'Unable to reach the server. Please check your connection and try again.';
+  }
 
   if (error.status === 401 || error.status === 419) {
     return 'Your session has expired. Please sign in again.';

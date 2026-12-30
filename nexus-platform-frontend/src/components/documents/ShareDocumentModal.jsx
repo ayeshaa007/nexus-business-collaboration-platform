@@ -1,6 +1,5 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  AlertCircle,
   CheckCircle2,
   Clock,
   Loader2,
@@ -11,10 +10,18 @@ import {
 } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { Badge } from '../ui/Badge';
+import { Select } from '../ui/Select';
+import { Input } from '../ui/Input';
+import { FormAlert } from '../ui/FormAlert';
 import { documentsApi } from '../../api/documents';
 import { usersApi } from '../../api/users';
 import { normalizeDocumentShare, normalizeUser } from '../../utils/apiModels';
-import { documentErrorMessage, formatDocumentDateTime } from '../../utils/documents';
+import {
+  documentErrorMessage,
+  documentFieldErrors,
+  formatDocumentDateTime,
+  validateShareForm,
+} from '../../utils/documents';
 
 const emptyForm = {
   recipientId: '',
@@ -31,11 +38,13 @@ export const ShareDocumentModal = ({ isOpen, document, onClose, onChanged }) => 
   const [shares, setShares] = useState([]);
   const [recipients, setRecipients] = useState([]);
   const [form, setForm] = useState(emptyForm);
+  const [fieldErrors, setFieldErrors] = useState({});
   const [isLoading, setIsLoading] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [revokingId, setRevokingId] = useState(null);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const recipientRef = useRef(null);
 
   const loadShares = useCallback(async () => {
     if (!document) return;
@@ -57,6 +66,7 @@ export const ShareDocumentModal = ({ isOpen, document, onClose, onChanged }) => 
     if (!isOpen || !document) return;
 
     setForm(emptyForm);
+    setFieldErrors({});
     setError('');
     setSuccess('');
     loadShares();
@@ -81,17 +91,34 @@ export const ShareDocumentModal = ({ isOpen, document, onClose, onChanged }) => 
 
   if (!isOpen || !document) return null;
 
+  const updateField = (key, value) => {
+    setForm((previous) => ({ ...previous, [key]: value }));
+    setFieldErrors((previous) => ({ ...previous, [key]: undefined }));
+    setError('');
+    setSuccess('');
+  };
+
+  const validateField = (field) => () => {
+    const message = validateShareForm(form)[field] || '';
+    setFieldErrors((previous) => ({ ...previous, [field]: message || undefined }));
+  };
+
   const handleSubmit = async (event) => {
     event.preventDefault();
+    setError('');
+    setSuccess('');
 
-    if (!form.recipientId) {
-      setError('Select a recipient to share this document with.');
+    const validationErrors = validateShareForm(form);
+    setFieldErrors(validationErrors);
+
+    if (Object.keys(validationErrors).length > 0) {
+      if (validationErrors.recipientId) {
+        recipientRef.current?.focus();
+      }
       return;
     }
 
     setIsSubmitting(true);
-    setError('');
-    setSuccess('');
 
     const payload = {
       recipientId: form.recipientId,
@@ -99,23 +126,22 @@ export const ShareDocumentModal = ({ isOpen, document, onClose, onChanged }) => 
     };
 
     if (form.expiresAt) {
-      const expiresAt = new Date(form.expiresAt);
-      if (Number.isNaN(expiresAt.getTime())) {
-        setError('Enter a valid expiration date.');
-        setIsSubmitting(false);
-        return;
-      }
-      payload.expiresAt = expiresAt.toISOString();
+      payload.expiresAt = new Date(form.expiresAt).toISOString();
     }
 
     try {
       await documentsApi.share(document.id, payload);
       setForm(emptyForm);
+      setFieldErrors({});
       setSuccess('Document shared successfully.');
       await loadShares();
       onChanged?.();
     } catch (shareError) {
-      setError(documentErrorMessage(shareError));
+      const nextFieldErrors = documentFieldErrors(shareError);
+      setFieldErrors(nextFieldErrors);
+      if (Object.keys(nextFieldErrors).length === 0) {
+        setError(documentErrorMessage(shareError));
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -143,90 +169,89 @@ export const ShareDocumentModal = ({ isOpen, document, onClose, onChanged }) => 
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-xl max-h-[90vh] flex flex-col">
         <div className="flex items-center justify-between px-5 py-4 border-b border-gray-200">
           <div className="flex items-center gap-2 min-w-0">
-            <Share2 size={18} className="text-primary-600 flex-shrink-0" />
+            <Share2 size={18} className="text-primary-600 flex-shrink-0" aria-hidden="true" />
             <div className="min-w-0">
               <h3 className="text-lg font-semibold text-gray-900">Share Document</h3>
               <p className="text-xs text-gray-500 truncate">{document.name}</p>
             </div>
           </div>
-          <button type="button" onClick={onClose} className="p-1 hover:bg-gray-100 rounded-full">
-            <X size={20} />
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1 hover:bg-gray-100 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+            aria-label="Close share document dialog"
+          >
+            <X size={20} aria-hidden="true" />
           </button>
         </div>
 
         <div className="flex-1 overflow-y-auto p-5 space-y-5">
-          {error && (
-            <div className="flex items-start gap-2 rounded-lg bg-error-50 border border-error-500/40 p-3 text-sm text-error-700">
-              <AlertCircle size={16} className="mt-0.5 flex-shrink-0" />
-              <span>{error}</span>
-            </div>
-          )}
+          {error && <FormAlert>{error}</FormAlert>}
 
           {success && (
-            <div className="flex items-start gap-2 rounded-lg bg-success-50 border border-success-500/40 p-3 text-sm text-success-700">
-              <CheckCircle2 size={16} className="mt-0.5 flex-shrink-0" />
-              <span>{success}</span>
-            </div>
+            <FormAlert variant="success">
+              <span className="inline-flex items-center gap-1.5">
+                <CheckCircle2 size={15} className="flex-shrink-0" aria-hidden="true" />
+                {success}
+              </span>
+            </FormAlert>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-3">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Recipient</label>
-              <select
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-primary-500"
-                value={form.recipientId}
-                onChange={(event) =>
-                  setForm((previous) => ({ ...previous, recipientId: event.target.value }))
-                }
-              >
-                <option value="">Select a user…</option>
-                {recipients.map((recipient) => (
-                  <option key={recipient.id} value={recipient.id}>
-                    {recipient.name} · {recipient.role === 'investor' ? 'Investor' : 'Entrepreneur'}
-                  </option>
-                ))}
-              </select>
-              {recipients.length === 0 && (
-                <p className="text-xs text-gray-500 mt-1">
-                  No eligible recipients found in your network yet.
-                </p>
-              )}
-            </div>
+          <form onSubmit={handleSubmit} className="space-y-3" noValidate>
+            <Select
+              ref={recipientRef}
+              label="Recipient"
+              value={form.recipientId}
+              onChange={(event) => updateField('recipientId', event.target.value)}
+              onBlur={validateField('recipientId')}
+              error={fieldErrors.recipientId}
+              helperText={
+                recipients.length === 0
+                  ? 'No eligible recipients found in your network yet.'
+                  : undefined
+              }
+              required
+              fullWidth
+              disabled={isSubmitting}
+            >
+              <option value="">Select a user…</option>
+              {recipients.map((recipient) => (
+                <option key={recipient.id} value={recipient.id}>
+                  {recipient.name} · {recipient.role === 'investor' ? 'Investor' : 'Entrepreneur'}
+                </option>
+              ))}
+            </Select>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Permission</label>
-                <select
-                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-primary-500"
-                  value={form.permission}
-                  onChange={(event) =>
-                    setForm((previous) => ({ ...previous, permission: event.target.value }))
-                  }
-                >
-                  <option value="view">Can view</option>
-                  <option value="download">Can view & download</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Expires <span className="text-gray-400 font-normal">(optional)</span>
-                </label>
-                <input
-                  type="datetime-local"
-                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-primary-500"
-                  value={form.expiresAt}
-                  onChange={(event) =>
-                    setForm((previous) => ({ ...previous, expiresAt: event.target.value }))
-                  }
-                />
-              </div>
+              <Select
+                label="Permission"
+                value={form.permission}
+                onChange={(event) => updateField('permission', event.target.value)}
+                onBlur={validateField('permission')}
+                error={fieldErrors.permission}
+                required
+                fullWidth
+                disabled={isSubmitting}
+              >
+                <option value="view">Can view</option>
+                <option value="download">Can view &amp; download</option>
+              </Select>
+              <Input
+                label="Expires (optional)"
+                type="datetime-local"
+                value={form.expiresAt}
+                onChange={(event) => updateField('expiresAt', event.target.value)}
+                onBlur={validateField('expiresAt')}
+                error={fieldErrors.expiresAt}
+                fullWidth
+                disabled={isSubmitting}
+              />
             </div>
 
             <Button
               type="submit"
               size="sm"
               isLoading={isSubmitting}
-              disabled={!form.recipientId}
               leftIcon={<UserPlus size={14} />}
             >
               Share Document

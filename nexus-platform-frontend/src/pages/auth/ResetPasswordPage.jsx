@@ -1,15 +1,28 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Lock, AlertCircle } from 'lucide-react';
+import { Lock } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import {
+  validateResetPasswordForm,
+} from '../../utils/authValidation';
+import {
+  authErrorMessage,
+  normalizeFieldErrors,
+} from '../../utils/validation';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
+import { FormAlert } from '../../components/ui/FormAlert';
+import { PasswordRequirements } from '../../components/auth/PasswordRequirements';
 
 export const ResetPasswordPage = () => {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [error, setError] = useState(null);
+  const [fieldErrors, setFieldErrors] = useState({});
+  const [formError, setFormError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+
+  const passwordRef = useRef(null);
+  const confirmPasswordRef = useRef(null);
 
   const { resetPassword } = useAuth();
   const navigate = useNavigate();
@@ -17,21 +30,82 @@ export const ResetPasswordPage = () => {
   const token = searchParams.get('token') || '';
   const email = searchParams.get('email') || '';
 
+  const values = {
+    password,
+    passwordConfirmation: confirmPassword,
+  };
+
+  const validateField = (field, currentValues = values) =>
+    validateResetPasswordForm(currentValues)[field] || '';
+
+  const updateField = (field, setter) => (event) => {
+    const value = event.target.value;
+    setter(value);
+    setFieldErrors((previous) => ({ ...previous, [field]: undefined }));
+    setFormError('');
+
+    if (field === 'password' && confirmPassword) {
+      setFieldErrors((previous) => ({
+        ...previous,
+        passwordConfirmation:
+          validateField('passwordConfirmation', {
+            ...values,
+            password: value,
+          }) || undefined,
+      }));
+    }
+  };
+
+  const handleBlur = (field) => () => {
+    setFieldErrors((previous) => ({
+      ...previous,
+      [field]: validateField(field) || undefined,
+    }));
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setError(null);
+    setFormError('');
 
-    if (password !== confirmPassword) {
-      setError('Passwords do not match');
+    const validationErrors = validateResetPasswordForm(values);
+    setFieldErrors(validationErrors);
+
+    if (Object.keys(validationErrors).length > 0) {
+      (validationErrors.password ? passwordRef : confirmPasswordRef).current?.focus();
       return;
     }
 
     setIsLoading(true);
     try {
-      await resetPassword(token, password, email);
+      await resetPassword(token, password, email, confirmPassword);
       navigate('/login');
     } catch (err) {
-      setError(err.message);
+      const serverErrors = normalizeFieldErrors(err);
+      const nextFieldErrors = {};
+      let otherError = '';
+
+      Object.entries(serverErrors).forEach(([field, message]) => {
+        if (
+          field === 'password_confirmation' ||
+          field === 'passwordConfirmation' ||
+          (field === 'password' && /confirmation|match/i.test(message))
+        ) {
+          nextFieldErrors.passwordConfirmation = message;
+        } else if (field === 'password') {
+          nextFieldErrors.password = message;
+        } else if (!otherError) {
+          otherError = message;
+        }
+      });
+
+      setFieldErrors(nextFieldErrors);
+      if (otherError) {
+        setFormError(otherError);
+      } else if (Object.keys(nextFieldErrors).length === 0) {
+        setFormError(
+          authErrorMessage(err, 'Unable to reset your password. Please try again.'),
+        );
+      }
     } finally {
       setIsLoading(false);
     }
@@ -52,39 +126,54 @@ export const ResetPasswordPage = () => {
           Set new password
         </h2>
         <p className="mt-2 text-center text-sm text-gray-600">
-          Choose a strong password for your account
+          Choose a password for your account
         </p>
       </div>
 
       <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md">
         <div className="bg-white py-8 px-4 shadow sm:rounded-lg sm:px-10">
-          {error && (
-            <div className="mb-4 bg-error-50 border border-error-500 text-error-700 px-4 py-3 rounded-md flex items-start">
-              <AlertCircle size={18} className="mr-2 mt-0.5" />
-              <span>{error}</span>
-            </div>
-          )}
+          {formError && <FormAlert className="mb-5">{formError}</FormAlert>}
 
-          <form className="space-y-6" onSubmit={handleSubmit}>
+          <form className="space-y-5" onSubmit={handleSubmit} noValidate>
+            <div>
+              <Input
+                ref={passwordRef}
+                label="New password"
+                type="password"
+                value={password}
+                onChange={updateField('password', setPassword)}
+                onBlur={handleBlur('password')}
+                error={fieldErrors.password}
+                autoComplete="new-password"
+                required
+                fullWidth
+                disabled={isLoading}
+                startAdornment={<Lock size={18} />}
+                aria-describedby="reset-password-requirements"
+              />
+              <PasswordRequirements
+                id="reset-password-requirements"
+                password={password}
+                confirmation={confirmPassword}
+              />
+            </div>
+
             <Input
-              label="New password"
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-              fullWidth
-              startAdornment={<Lock size={18} />}
-            />
-            <Input
+              ref={confirmPasswordRef}
               label="Confirm new password"
               type="password"
               value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
+              onChange={updateField('passwordConfirmation', setConfirmPassword)}
+              onBlur={handleBlur('passwordConfirmation')}
+              error={fieldErrors.passwordConfirmation}
+              autoComplete="new-password"
               required
               fullWidth
+              disabled={isLoading}
               startAdornment={<Lock size={18} />}
             />
-            <Button type="submit" fullWidth isLoading={isLoading}>
+
+            <Button type="submit" fullWidth isLoading={isLoading} className="min-h-[46px]">
               Reset password
             </Button>
           </form>

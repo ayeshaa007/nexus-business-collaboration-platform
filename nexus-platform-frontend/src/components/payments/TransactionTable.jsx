@@ -11,6 +11,8 @@ import {
 import { Badge } from '../ui/Badge';
 import { Card, CardBody, CardHeader } from '../ui/Card';
 import { Button } from '../ui/Button';
+import { Input } from '../ui/Input';
+import { Select } from '../ui/Select';
 import {
   formatWalletDate,
   isTransactionCredit,
@@ -83,20 +85,22 @@ export const TransactionTable = ({
             </span>
           </div>
 
-          <div className="flex flex-wrap gap-2">
-            <div className="relative">
-              <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
-              <input
-                className="w-44 rounded-lg border border-gray-300 py-1.5 pl-8 pr-3 text-sm focus:border-primary-500 focus:outline-none"
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="w-full sm:w-56">
+              <Input
+                aria-label="Search transactions on this page"
                 placeholder="Search this page..."
                 value={filters.search || ''}
                 onChange={setFilter('search')}
+                startAdornment={<Search size={16} />}
+                fullWidth
               />
             </div>
-            <select
-              className="rounded-lg border border-gray-300 px-2 py-1.5 text-sm focus:border-primary-500 focus:outline-none"
+            <Select
+              aria-label="Filter transactions by type"
               value={filters.type || 'all'}
               onChange={setFilter('type')}
+              className="w-full sm:w-44"
             >
               <option value="all">All types</option>
               <option value="deposit">Deposits</option>
@@ -104,30 +108,31 @@ export const TransactionTable = ({
               <option value="escrow_reserve">Escrow reserves</option>
               <option value="escrow_release">Escrow releases</option>
               <option value="escrow_refund">Escrow refunds</option>
-            </select>
-            <select
-              className="rounded-lg border border-gray-300 px-2 py-1.5 text-sm focus:border-primary-500 focus:outline-none"
+            </Select>
+            <Select
+              aria-label="Filter transactions by status"
               value={filters.status || 'all'}
               onChange={setFilter('status')}
+              className="w-full sm:w-40"
             >
               <option value="all">All statuses</option>
               <option value="completed">Completed</option>
               <option value="pending">Pending</option>
               <option value="failed">Failed</option>
-            </select>
-            <input
+            </Select>
+            <Input
               type="date"
               aria-label="From date"
-              className="rounded-lg border border-gray-300 px-2 py-1.5 text-sm focus:border-primary-500 focus:outline-none"
               value={filters.from || ''}
               onChange={setFilter('from')}
+              className="w-full sm:w-40"
             />
-            <input
+            <Input
               type="date"
               aria-label="To date"
-              className="rounded-lg border border-gray-300 px-2 py-1.5 text-sm focus:border-primary-500 focus:outline-none"
               value={filters.to || ''}
               onChange={setFilter('to')}
+              className="w-full sm:w-40"
             />
           </div>
         </div>

@@ -1,18 +1,20 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Check, X, MessageCircle, Ban } from 'lucide-react';
-import toast from 'react-hot-toast';
 import { Card, CardBody, CardFooter } from '../ui/Card';
 import { Avatar } from '../ui/Avatar';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
+import { FormAlert } from '../ui/FormAlert';
 import { useAuth } from '../../context/AuthContext';
 import { formatDistanceToNow } from 'date-fns';
+import { apiErrorMessage, normalizeFieldErrors } from '../../utils/validation';
 
 export const CollaborationRequestCard = ({ request, onStatusUpdate }) => {
   const navigate = useNavigate();
   const { user: currentUser } = useAuth();
   const [isUpdating, setIsUpdating] = useState(false);
+  const [error, setError] = useState('');
 
   const counterpart = request.counterpart
     ?? (request.sender?.id === currentUser?.id ? request.recipient : request.sender);
@@ -25,11 +27,16 @@ export const CollaborationRequestCard = ({ request, onStatusUpdate }) => {
     if (!onStatusUpdate || isUpdating) return;
 
     setIsUpdating(true);
+    setError('');
 
     try {
       await onStatusUpdate(request.id, status);
-    } catch (error) {
-      toast.error(error.message || 'Unable to update the collaboration request.');
+    } catch (updateError) {
+      const fieldErrors = normalizeFieldErrors(updateError);
+      setError(
+        fieldErrors.status ||
+          apiErrorMessage(updateError, 'Unable to update the collaboration request.'),
+      );
     } finally {
       setIsUpdating(false);
     }
@@ -83,6 +90,7 @@ export const CollaborationRequestCard = ({ request, onStatusUpdate }) => {
           <p className="text-sm text-gray-600">
             {request.message || 'No message was included with this collaboration request.'}
           </p>
+          {error && <FormAlert className="mt-3">{error}</FormAlert>}
         </div>
       </CardBody>
 

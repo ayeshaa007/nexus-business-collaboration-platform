@@ -20,6 +20,7 @@ import { EscrowDetailsModal } from '../../components/payments/EscrowDetailsModal
 import { EscrowCard } from '../../components/payments/EscrowCard';
 import { Card, CardBody, CardHeader } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
+import { Select } from '../../components/ui/Select';
 import { Badge } from '../../components/ui/Badge';
 import { useAuth } from '../../context/AuthContext';
 import { paymentsApi } from '../../api/payments';
@@ -499,8 +500,8 @@ export const PaymentsPage = () => {
               </p>
             </div>
             <div className="flex items-center gap-2">
-              <select
-                className="rounded-lg border border-gray-300 px-2 py-1.5 text-sm focus:border-primary-500 focus:outline-none"
+              <Select
+                className="w-52"
                 value={escrowStatus}
                 onChange={(event) => setEscrowStatus(event.target.value)}
                 aria-label="Filter escrows by status"
@@ -510,7 +511,7 @@ export const PaymentsPage = () => {
                     {filter.label}
                   </option>
                 ))}
-              </select>
+              </Select>
               <Button
                 size="sm"
                 leftIcon={<Plus size={14} />}

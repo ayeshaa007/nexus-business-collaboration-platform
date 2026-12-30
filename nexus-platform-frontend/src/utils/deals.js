@@ -1,3 +1,5 @@
+import { isPositiveMoney, normalizeFieldErrors } from './validation.js';
+
 export const dealStatuses = [
   { value: 'proposed', label: 'Proposed', variant: 'gray' },
   { value: 'under_discussion', label: 'Under Discussion', variant: 'primary' },
@@ -85,6 +87,10 @@ export const formatDealDateTime = (value) => {
 export const dealErrorMessage = (error) => {
   if (!error) return 'Something went wrong. Please try again.';
 
+  if (error.status === 0) {
+    return 'Unable to reach the server. Please check your connection and try again.';
+  }
+
   if (error.status === 401 || error.status === 419) {
     return 'Your session has expired. Please sign in again.';
   }
@@ -96,15 +102,55 @@ export const dealErrorMessage = (error) => {
   return error.message || 'Unable to complete the request. Please try again.';
 };
 
-export const dealFieldErrors = (error) => {
-  const errors = error?.errors || {};
+export const dealFieldErrors = (error) => normalizeFieldErrors(error);
 
-  return Object.fromEntries(
-    Object.entries(errors).map(([field, messages]) => [
-      field,
-      Array.isArray(messages) ? messages[0] : String(messages),
-    ]),
-  );
+export const validateDealForm = ({
+  counterpartId = '',
+  title = '',
+  proposedAmount = '',
+  currency = '',
+  description = '',
+  expectedCloseDate = '',
+} = {}, { requireCounterpart = false, requireFutureCloseDate = true } = {}) => {
+  const errors = {};
+
+  if (requireCounterpart && !String(counterpartId).trim()) {
+    errors.counterpartId = 'Select a participant.';
+  }
+
+  if (!String(title).trim()) {
+    errors.title = 'A deal title is required.';
+  } else if (String(title).trim().length > 150) {
+    errors.title = 'The deal title must not exceed 150 characters.';
+  }
+
+  if (!isPositiveMoney(proposedAmount)) {
+    errors.proposedAmount =
+      'Enter an amount greater than 0 with up to 2 decimal places.';
+  }
+
+  if (!['USD', 'EUR', 'GBP'].includes(currency)) {
+    errors.currency = 'Select USD, EUR or GBP.';
+  }
+
+  if (String(description).length > 5000) {
+    errors.description = 'The description must not exceed 5000 characters.';
+  }
+
+  if (expectedCloseDate) {
+    const date = new Date(`${expectedCloseDate}T00:00:00`);
+    if (Number.isNaN(date.getTime())) {
+      errors.expectedCloseDate = 'Enter a valid expected close date.';
+    } else if (requireFutureCloseDate) {
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      if (date < today) {
+        errors.expectedCloseDate = 'The expected close date cannot be in the past.';
+      }
+    }
+  }
+
+  return errors;
 };
 
 export const transitionButtonVariant = (status) => {

@@ -1,44 +1,68 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Mail, AlertCircle, ArrowLeft } from 'lucide-react';
+import { Mail, ArrowLeft, CheckCircle2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { validateForgotPasswordForm } from '../../utils/authValidation';
+import { authErrorMessage, normalizeFieldErrors } from '../../utils/validation';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
+import { FormAlert } from '../../components/ui/FormAlert';
 
 export const ForgotPasswordPage = () => {
   const [email, setEmail] = useState('');
-  const [error, setError] = useState(null);
+  const [fieldErrors, setFieldErrors] = useState({});
+  const [formError, setFormError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
+  const emailRef = useRef(null);
 
   const { forgotPassword } = useAuth();
 
+  const validateEmailField = () => validateForgotPasswordForm({ email }).email || '';
+
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setError(null);
+    setFormError('');
+
+    const validationErrors = validateForgotPasswordForm({ email });
+    setFieldErrors(validationErrors);
+
+    if (validationErrors.email) {
+      emailRef.current?.focus();
+      return;
+    }
+
     setIsLoading(true);
     try {
-      await forgotPassword(email);
+      await forgotPassword(email.trim());
       setIsSubmitted(true);
     } catch (err) {
-      setError(err.message);
+      const serverErrors = normalizeFieldErrors(err);
+      if (serverErrors.email) {
+        setFieldErrors({ email: serverErrors.email });
+      } else {
+        setFieldErrors({});
+        setFormError(
+          authErrorMessage(err, 'Unable to send reset instructions. Please try again.'),
+        );
+      }
     } finally {
       setIsLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 flex flex-col justify-center py-12 sm:px-6 lg:px-8">
+    <div className="flex min-h-screen flex-col justify-center bg-gray-50 px-4 py-8 sm:px-6 sm:py-12 lg:px-8">
       <div className="sm:mx-auto sm:w-full sm:max-w-md">
         <div className="flex justify-center">
-          <div className="w-12 h-12 bg-primary-600 rounded-md flex items-center justify-center">
+          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary-600 shadow-sm">
             <svg width="32" height="32" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" className="text-white">
               <path d="M20 7H4C2.89543 7 2 7.89543 2 9V19C2 20.1046 2.89543 21 4 21H20C21.1046 21 22 20.1046 22 19V9C22 7.89543 21.1046 7 20 7Z" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
               <path d="M16 21V5C16 3.89543 15.1046 3 14 3H10C8.89543 3 8 3.89543 8 5V21" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           </div>
         </div>
-        <h2 className="mt-6 text-center text-3xl font-extrabold text-gray-900">
+        <h2 className="mt-6 text-center text-2xl font-bold tracking-tight text-gray-900 sm:text-3xl">
           Reset your password
         </h2>
         <p className="mt-2 text-center text-sm text-gray-600">
@@ -47,15 +71,15 @@ export const ForgotPasswordPage = () => {
       </div>
 
       <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md">
-        <div className="bg-white py-8 px-4 shadow sm:rounded-lg sm:px-10">
+        <div className="rounded-xl bg-white px-5 py-8 shadow-sm ring-1 ring-gray-200 sm:px-10">
           {isSubmitted ? (
             <div className="text-center">
-              <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-success-100 mb-4">
-                <Mail size={24} className="text-success-600" />
+              <div className="mb-4 inline-flex h-16 w-16 items-center justify-center rounded-full bg-success-50">
+                <CheckCircle2 size={28} className="text-success-600" aria-hidden="true" />
               </div>
-              <h3 className="text-lg font-medium text-gray-900">Check your email</h3>
+              <h3 className="text-lg font-semibold text-gray-900">Check your email</h3>
               <p className="mt-2 text-sm text-gray-600">
-                We've sent password reset instructions to <strong>{email}</strong>
+                We've sent password reset instructions to <strong>{email.trim()}</strong>
               </p>
               <div className="mt-6">
                 <Link to="/login">
@@ -67,25 +91,41 @@ export const ForgotPasswordPage = () => {
             </div>
           ) : (
             <>
-              {error && (
-                <div className="mb-4 bg-error-50 border border-error-500 text-error-700 px-4 py-3 rounded-md flex items-start">
-                  <AlertCircle size={18} className="mr-2 mt-0.5" />
-                  <span>{error}</span>
-                </div>
+              {formError && (
+                <FormAlert className="mb-5">{formError}</FormAlert>
               )}
 
-              <form className="space-y-6" onSubmit={handleSubmit}>
+              <form className="space-y-5" onSubmit={handleSubmit} noValidate>
                 <Input
+                  ref={emailRef}
                   label="Email address"
                   type="email"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  required
-                  fullWidth
-                  startAdornment={<Mail size={18} />}
+                  onChange={(event) => {
+                    setEmail(event.target.value);
+                    setFieldErrors((previous) => ({ ...previous, email: undefined }));
+                    setFormError('');
+                  }}
+                  onBlur={() => {
+                    setFieldErrors((previous) => ({
+                      ...previous,
+                      email: validateEmailField() || undefined,
+                    }));
+                  }}
+                  error={fieldErrors.email}
                   placeholder="you@example.com"
+                  autoComplete="email"
+                  fullWidth
+                  required
+                  disabled={isLoading}
+                  startAdornment={<Mail size={18} />}
                 />
-                <Button type="submit" fullWidth isLoading={isLoading}>
+                <Button
+                  type="submit"
+                  fullWidth
+                  isLoading={isLoading}
+                  className="min-h-[46px]"
+                >
                   Send reset instructions
                 </Button>
               </form>
@@ -95,7 +135,7 @@ export const ForgotPasswordPage = () => {
                   to="/login"
                   className="inline-flex items-center text-sm font-medium text-primary-600 hover:text-primary-500"
                 >
-                  <ArrowLeft size={16} className="mr-1" />
+                  <ArrowLeft size={16} className="mr-1" aria-hidden="true" />
                   Back to login
                 </Link>
               </div>
